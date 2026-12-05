@@ -1,0 +1,27 @@
+# Python 依赖
+.venv/
+__pycache__/
+*.py[cod]
+*.db
+*.sqlite
+*.sqlite3
+.env
+backend/storage/uploads/*
+backend/storage/cache/*
+backend/storage/credentials/*
+!backend/storage/uploads/.gitkeep
+!backend/storage/cache/.gitkeep
+!backend/storage/credentials/.gitkeep
+.pytest_cache/
+
+# 前端依赖与构建产物
+frontend/node_modules/
+frontend/dist/
+frontend/.env
+frontend/.env.local
+
+# IDE & 系统文件
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
