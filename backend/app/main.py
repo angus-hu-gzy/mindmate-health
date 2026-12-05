@@ -1,14 +1,14 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.api import auth, healthz, me
+from app.api import auth, coaching, demo, garmin, healthz, me, status
 from app.config import settings
 
 
 def create_app() -> FastAPI:
     app = FastAPI(
         title=settings.app_name,
-        version="0.1.0",
+        version="0.2.0",
         description="MindMate — 面向大学生的 AI 身心健康与生活成长伙伴",
     )
 
@@ -24,6 +24,10 @@ def create_app() -> FastAPI:
     app.include_router(healthz.router, prefix=api_prefix)
     app.include_router(auth.router, prefix=api_prefix)
     app.include_router(me.router, prefix=api_prefix)
+    app.include_router(garmin.router, prefix=api_prefix)
+    app.include_router(status.router, prefix=api_prefix)
+    app.include_router(coaching.router, prefix=api_prefix)
+    app.include_router(demo.router, prefix=api_prefix)
 
     return app
 

@@ -1,13 +1,26 @@
 # MindMate — 面向大学生的 AI 身心健康与生活成长伙伴
 
-> 当前处于 **阶段 1（工程骨架、数据库模型与迁移、身份认证、偏好与数据主权）**。
+> 阶段 1、阶段 2 与阶段 3 的核心实现已接入：Garmin 导入、数据完整度、今日状态、用户反馈、身心趋势分析、规则建议及可选 LLM 辅助。
 
 ## 目录结构
 
 - `backend/`：Python FastAPI 后端服务、SQLAlchemy 模型、Alembic 数据库迁移、pytest 测试
 - `frontend/`：Vue 3 + Vite + Tailwind CSS + ECharts 移动端优先前端
 
-## 快速运行（阶段 1）
+## 阶段 2 功能
+
+- Garmin Connect 导出文件导入：支持 UDS JSON、睡眠 JSON、活动 CSV 与 ZIP 导出包；提供重复数据跳过、同日指标合并、字段校验和批次结果。
+- 今日状态：`GET /api/v1/status/today` 汇总穿戴指标、缺失字段、近期采样、活动、主观打卡及数据完整度；只有真实穿戴数据参与个人 7 日基线。
+- 手动记录：`POST /api/v1/activities` 记录活动，`POST /api/v1/checkins` 记录精力、心情与紧绷感；记录按用户隔离并支持活动幂等键。
+- 演示数据：`POST /api/v1/demo/seed` 加载明确标记的演示数据，`DELETE /api/v1/demo/clear` 只清理演示记录。
+- 前端「今日状态」提供数据完整度提示、穿戴指标、趋势图、主观打卡和手动活动时间线；「设置与数据」页提供 Garmin 文件导入及演示数据管理。
+- 建议引擎：使用真实穿戴数据的 14 日窗口和主观打卡/活动统计；数据不足时隐藏生理趋势并退回本地规则。演示数据不会进入分析。
+- LLM 辅助：可通过 `LLM_BASE_URL`、`LLM_MODEL`、`LLM_API_KEY`、`LLM_TIMEOUT_SECONDS` 配置 OpenAI Chat Completions 兼容服务。仅在用户开启 AI、非静默时段且已配置 Key 时调用；仅发送脱敏结构化统计及必要建议偏好，不发送身份、备注、标签、原始载荷或密钥。
+- 建议闭环：`POST /api/v1/recommendations/generate` 生成建议；`POST /api/v1/recommendations/{id}/decision` 接受、修改或拒绝；`POST /api/v1/feedback` 保存行动后的主观反馈。
+- 偏好设置支持 AI 授权、沟通风格、静默时间、屏蔽建议类型与偏好时长。
+- 当前文件导入器支持 `.json`、`.csv` 和 `.zip` 中识别的 JSON/活动 CSV；Garmin 官方还提供 Wellness `.FIT` 导出，本项目尚未解析 FIT。Garmin Personal API 端点当前只验证 token 响应结构，不执行健康数据同步。
+
+## 快速运行
 
 ### 1. 启动后端
 

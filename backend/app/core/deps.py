@@ -3,6 +3,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 import jwt
 from sqlalchemy.orm import Session
 
+from app.config import settings
 from app.core.security import decode_access_token
 from app.database import get_db
 from app.models.user import User
@@ -51,7 +52,12 @@ def require_developer_user(current_user: User = Depends(get_current_user)) -> Us
     """
     Garmin Personal API 仅限项目开发者本人数据使用，严禁对普通多用户开放。
     """
-    if not current_user.is_developer:
+    developer_id = settings.garmin_personal_developer_user_id
+    if (
+        not developer_id
+        or current_user.id != developer_id
+        or not current_user.is_developer
+    ):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="该接口仅限项目开发者本人授权使用",
