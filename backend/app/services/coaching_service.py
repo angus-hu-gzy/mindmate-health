@@ -277,8 +277,12 @@ def _call_llm(context: dict, preference: UserPreference) -> GeneratedInsight:
         "communication_style": preference.companion_style,
     }
     prompt = (
-        "根据给出的脱敏结构化统计，返回 JSON 对象，字段为 observation、evidence、uncertainty、suggestions。"
-        "suggestions 每项包含 title、category、duration_minutes、rationale。"
+        "根据给出的脱敏结构化统计，返回 JSON 对象，结构严格如下："
+        '{"observation": 字符串, "evidence": [字符串, ...], "uncertainty": 字符串, '
+        '"suggestions": [{"title": 字符串, "category": 字符串, "duration_minutes": 整数, "rationale": 字符串}]}。'
+        "evidence 必须是数组，每条一句话，最多 5 条。"
+        "所有文字使用面向大学生的自然中文，不要出现 checkin_count、avg_energy、baseline_ready 等字段名或代码写法。"
+        "rationale 每条不超过 60 字。"
         "只能使用允许的 category 和 duration。把用户自我报告与穿戴测量清楚区分；"
         "心率、睡眠、压力、Body Battery 不能直接推断情绪，不得诊断或治疗，不要夸大因果。"
         "数据不足时明确说无法判断，并给出低风险、可拒绝的小建议。不要输出身份信息。"

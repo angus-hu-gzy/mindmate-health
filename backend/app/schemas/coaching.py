@@ -1,7 +1,9 @@
 from datetime import datetime
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+import re
+
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 
 SuggestionCategory = Literal[
@@ -26,6 +28,17 @@ class GeneratedInsight(BaseModel):
     evidence: list[str] = Field(default_factory=list, max_length=8)
     uncertainty: str = Field(min_length=1, max_length=500)
     suggestions: list[SuggestionItem] = Field(default_factory=list, max_length=5)
+
+    @field_validator("evidence", mode="before")
+    @classmethod
+    def coerce_evidence(cls, value):
+        """兼容模型把 evidence 返回成一整段字符串的情况：按句号/分号/换行拆分。"""
+        if isinstance(value, str):
+            parts = [p.strip(" ；;。\n") for p in re.split(r"[。；;\n]+", value)]
+            return [p for p in parts if p][:8]
+        if isinstance(value, list):
+            return [str(item).strip() for item in value if str(item).strip()][:8]
+        return value
 
 
 class RecommendationResponse(BaseModel):
