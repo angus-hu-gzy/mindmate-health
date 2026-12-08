@@ -139,6 +139,43 @@ class CompletenessSummary(BaseModel):
     message: str
 
 
+class BodyMeasurementCreateRequest(BaseModel):
+    weight_kg: float | None = Field(default=None, ge=25.0, le=250.0)
+    body_fat_pct: float | None = Field(default=None, ge=3.0, le=65.0)
+    measured_at: datetime | None = None
+    note: str | None = Field(default=None, max_length=200)
+
+
+class BodyMeasurementResponse(BaseModel):
+    measured_at: datetime
+    weight_kg: float | None = None
+    body_fat_pct: float | None = None
+    source: str = "manual"
+    is_demo: bool = False
+    note: str | None = None
+
+
+class WellnessDimensionScore(BaseModel):
+    key: str
+    label: str
+    base_weight_pct: int
+    effective_weight_pct: int
+    score: int | None = None
+    available: bool
+    basis: str
+
+
+class WellnessScoreSummary(BaseModel):
+    total_score: int | None = None
+    level: str
+    is_demo_based: bool
+    available_dimensions: int
+    total_dimensions: int = 4
+    formula_note: str
+    disclaimer: str
+    dimensions: list[WellnessDimensionScore] = Field(default_factory=list)
+
+
 class TodayStatusResponse(BaseModel):
     target_date: date
     completeness: CompletenessSummary
@@ -148,6 +185,8 @@ class TodayStatusResponse(BaseModel):
     timeline_activities: list[ActivityResponse]
     mood_checkins: list[MoodCheckinResponse]
     has_demo_data: bool
+    wellness_score: WellnessScoreSummary | None = None
+    latest_body_measurement: BodyMeasurementResponse | None = None
 
 
 class DemoSeedResponse(BaseModel):

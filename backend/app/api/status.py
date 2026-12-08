@@ -9,12 +9,16 @@ from app.models.user import User
 from app.schemas.health import (
     ActivityCreateRequest,
     ActivityResponse,
+    BodyMeasurementCreateRequest,
+    BodyMeasurementResponse,
     MoodCheckinCreateRequest,
     MoodCheckinResponse,
     TodayStatusResponse,
 )
 from app.services.health_service import (
     get_today_status,
+    list_body_measurements,
+    record_body_measurement,
     record_manual_activity,
     record_mood_checkin,
 )
@@ -82,3 +86,27 @@ def list_activities(
         .limit(limit)
         .all()
     )
+
+
+@router.post(
+    "/body-measurements",
+    response_model=BodyMeasurementResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+def create_body_measurement(
+    payload: BodyMeasurementCreateRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """按实际测量时间记录体重与体脂率。"""
+    return record_body_measurement(db, current_user.id, payload)
+
+
+@router.get("/body-measurements", response_model=list[BodyMeasurementResponse])
+def read_body_measurements(
+    limit: int = Query(default=20, ge=1, le=100),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """查看当前用户按实测时间排序的体重与体脂历史记录。"""
+    return list_body_measurements(db, current_user.id, limit=limit)

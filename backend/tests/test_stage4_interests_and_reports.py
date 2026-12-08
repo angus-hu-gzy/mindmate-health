@@ -193,3 +193,42 @@ def test_companion_chat_and_interest_fused_recommendation(test_env):
     )
     assert ear_resp.status_code == 200
     assert ear_resp.json()["device_mode"] == "earphone_brief"
+
+
+def test_body_measurements_and_explainable_wellness_score(test_env):
+    client = test_env["client"]
+    headers = _register_and_headers(client, "body_score_user")
+
+    # 1. 无数据时评分应诚实标注样本不足
+    empty_status = client.get("/api/v1/status/today", headers=headers)
+    assert empty_status.status_code == 200
+    ws_empty = empty_status.json()["wellness_score"]
+    assert ws_empty["total_score"] is None
+    assert ws_empty["level"] == "样本不足"
+
+    # 2. 按实际测量时间记录体重和体脂
+    measured_iso = "2026-12-07T07:30:00+08:00"
+    bm_resp = client.post(
+        "/api/v1/body-measurements",
+        headers=headers,
+        json={"weight_kg": 64.5, "body_fat_pct": 18.2, "measured_at": measured_iso, "note": "晨起空腹"},
+    )
+    assert bm_resp.status_code == 201
+    bm_body = bm_resp.json()
+    assert bm_body["weight_kg"] == 64.5
+    assert bm_body["body_fat_pct"] == 18.2
+    assert bm_body["note"] == "晨起空腹"
+
+    # 3. 结合演示数据与打卡后，应生成可解释 4 维度总分且体成分不混入日内能量采样图
+    client.post("/api/v1/demo/seed", headers=headers)
+    status_resp = client.get("/api/v1/status/today", headers=headers)
+    assert status_resp.status_code == 200
+    s_body = status_resp.json()
+    assert s_body["latest_body_measurement"]["weight_kg"] == 64.5
+    assert all(s["sample_type"] not in {"weight_kg", "body_fat_pct"} for s in s_body["recent_samples"])
+    ws = s_body["wellness_score"]
+    assert ws["total_score"] is not None
+    assert 0 <= ws["total_score"] <= 100
+    assert ws["is_demo_based"] is True
+    assert len(ws["dimensions"]) == 4
+    assert sum(d["effective_weight_pct"] for d in ws["dimensions"] if d["available"]) in (99, 100, 101)

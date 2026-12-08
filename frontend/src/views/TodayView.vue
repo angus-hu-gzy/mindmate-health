@@ -197,6 +197,162 @@
         </div>
       </div>
 
+      <!-- 2.5 可解释身心状态综合评分 -->
+      <div
+        v-if="statusData?.wellness_score"
+        class="rounded-3xl bg-surface p-5 shadow-soft border border-line space-y-3"
+      >
+        <div class="flex items-center justify-between gap-2">
+          <div>
+            <div class="flex items-center gap-2">
+              <h3 class="text-sm font-semibold text-ink">身心状态综合评估</h3>
+              <span class="px-2 py-0.5 rounded-full text-[11px] font-medium bg-brand-50 text-brand-700">
+                {{ statusData.wellness_score.level }}
+              </span>
+              <span
+                v-if="statusData.wellness_score.is_demo_based"
+                class="px-2 py-0.5 rounded-full text-[10px] font-medium bg-warm-100 text-warm-700"
+              >
+                含演示数据
+              </span>
+            </div>
+            <p class="text-[11px] text-ink-muted mt-0.5">
+              {{ statusData.wellness_score.formula_note }}
+            </p>
+          </div>
+
+          <div class="text-right shrink-0">
+            <div class="text-2xl font-semibold text-brand-700 tabular-nums">
+              {{ statusData.wellness_score.total_score ?? '—' }}
+              <span v-if="statusData.wellness_score.total_score != null" class="text-xs font-normal text-ink-subtle">/100</span>
+            </div>
+            <button
+              @click="showScoreBasis = !showScoreBasis"
+              class="text-[11px] text-brand-700 hover:underline"
+            >
+              {{ showScoreBasis ? '收起依据' : '查看计算依据' }}
+            </button>
+          </div>
+        </div>
+
+        <div v-if="showScoreBasis" class="pt-2 border-t border-line/70 space-y-2.5">
+          <div
+            v-for="dim in statusData.wellness_score.dimensions"
+            :key="dim.key"
+            class="rounded-2xl bg-canvas p-3 space-y-1.5"
+          >
+            <div class="flex items-center justify-between text-xs">
+              <span class="font-medium text-ink">
+                {{ dim.label }}
+                <span class="text-[11px] font-normal text-ink-subtle ml-1">
+                  {{ dim.available ? `有效权重 ${dim.effective_weight_pct}%` : '缺失未计分' }}
+                </span>
+              </span>
+              <span class="font-semibold tabular-nums" :class="dim.available ? 'text-brand-700' : 'text-ink-subtle'">
+                {{ dim.score != null ? `${dim.score} 分` : '—' }}
+              </span>
+            </div>
+            <div v-if="dim.available" class="h-1.5 w-full rounded-full bg-line overflow-hidden">
+              <div class="h-full rounded-full bg-brand-600" :style="{ width: `${dim.score}%` }"></div>
+            </div>
+            <p class="text-[11px] text-ink-muted leading-relaxed">{{ dim.basis }}</p>
+          </div>
+          <p class="text-[11px] text-ink-subtle leading-relaxed">
+            {{ statusData.wellness_score.disclaimer }}
+          </p>
+        </div>
+      </div>
+
+      <!-- 2.8 体重与体脂实测（按实际测量时间） -->
+      <div class="rounded-3xl bg-surface p-5 shadow-soft border border-line space-y-3">
+        <div class="flex items-center justify-between">
+          <div>
+            <h3 class="text-sm font-semibold text-ink">体重与体脂实测</h3>
+            <p class="text-[11px] text-ink-subtle mt-0.5">严格按实际测量时间保存，不插值补全</p>
+          </div>
+          <button
+            @click="showBodyForm = !showBodyForm"
+            class="text-xs font-medium px-3 py-1.5 rounded-full transition"
+            :class="showBodyForm ? 'bg-canvas text-ink-muted' : 'bg-brand-50 text-brand-700 hover:bg-brand-100'"
+          >
+            {{ showBodyForm ? '收起' : '+ 记录实测' }}
+          </button>
+        </div>
+
+        <div v-if="statusData?.latest_body_measurement" class="grid grid-cols-2 gap-2.5">
+          <div class="rounded-2xl bg-canvas px-3.5 py-2.5">
+            <div class="text-[11px] text-ink-muted">最近实测体重</div>
+            <div class="mt-1 text-base font-semibold text-ink tabular-nums">
+              {{ statusData.latest_body_measurement.weight_kg != null ? `${statusData.latest_body_measurement.weight_kg} kg` : '未测' }}
+            </div>
+          </div>
+          <div class="rounded-2xl bg-canvas px-3.5 py-2.5">
+            <div class="text-[11px] text-ink-muted">最近实测体脂</div>
+            <div class="mt-1 text-base font-semibold text-ink tabular-nums">
+              {{ statusData.latest_body_measurement.body_fat_pct != null ? `${statusData.latest_body_measurement.body_fat_pct}%` : '未测' }}
+            </div>
+          </div>
+          <div class="col-span-2 text-[11px] text-ink-subtle tabular-nums">
+            实测时间：{{ formatDateTime(statusData.latest_body_measurement.measured_at) }}
+            <span v-if="statusData.latest_body_measurement.note"> · {{ statusData.latest_body_measurement.note }}</span>
+          </div>
+        </div>
+        <p v-else class="text-xs text-ink-subtle">
+          暂无体重或体脂实测记录，点右上角「+ 记录实测」录入当次测量值与时间。
+        </p>
+
+        <div v-if="showBodyForm" class="rounded-2xl bg-canvas p-3.5 border border-line/80 space-y-2.5">
+          <div class="grid grid-cols-2 gap-2">
+            <label class="text-xs text-ink-muted space-y-1">
+              <span>体重（kg）</span>
+              <input
+                v-model.number="bodyForm.weight_kg"
+                type="number"
+                step="0.1"
+                min="25"
+                max="250"
+                placeholder="如 64.5"
+                class="w-full rounded-xl border border-line bg-surface px-3 py-2 text-sm text-ink tabular-nums"
+              />
+            </label>
+            <label class="text-xs text-ink-muted space-y-1">
+              <span>体脂率（%）</span>
+              <input
+                v-model.number="bodyForm.body_fat_pct"
+                type="number"
+                step="0.1"
+                min="3"
+                max="65"
+                placeholder="如 18.2"
+                class="w-full rounded-xl border border-line bg-surface px-3 py-2 text-sm text-ink tabular-nums"
+              />
+            </label>
+          </div>
+          <label class="block text-xs text-ink-muted space-y-1">
+            <span>实际测量时间（留空则使用当前时间）</span>
+            <input
+              v-model="bodyForm.measured_at"
+              type="datetime-local"
+              class="w-full rounded-xl border border-line bg-surface px-3 py-2 text-sm text-ink tabular-nums"
+            />
+          </label>
+          <input
+            v-model="bodyForm.note"
+            type="text"
+            placeholder="可选备注，如：晨起空腹称重"
+            maxlength="120"
+            class="w-full rounded-xl border border-line bg-surface px-3 py-2 text-xs text-ink"
+          />
+          <button
+            @click="submitBodyMeasurement"
+            :disabled="submittingBody"
+            class="w-full rounded-xl bg-slate-900 text-white py-2.5 text-sm font-medium disabled:opacity-50"
+          >
+            {{ submittingBody ? '保存中...' : '保存本次实测' }}
+          </button>
+        </div>
+      </div>
+
       <!-- 3. 7 日真实个人基线（仅样本足够时展示） -->
       <div
         v-if="statusData?.baseline_7d"
@@ -440,6 +596,16 @@ const submittingCheckin = ref(false)
 const submittingActivity = ref(false)
 const showProvenance = ref(false)
 const showActivityForm = ref(false)
+const showScoreBasis = ref(false)
+const showBodyForm = ref(false)
+const submittingBody = ref(false)
+
+const bodyForm = reactive({
+  weight_kg: null,
+  body_fat_pct: null,
+  measured_at: '',
+  note: ''
+})
 
 const checkinDimensions = [
   { key: 'energy_level', label: '精力', scaleLabels: ['耗尽', '偏低', '一般', '不错', '充沛'] },
@@ -572,6 +738,45 @@ function formatTime(isoStr) {
   if (!isoStr) return '-'
   const d = new Date(isoStr)
   return d.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })
+}
+
+function formatDateTime(isoStr) {
+  if (!isoStr) return '-'
+  const d = new Date(isoStr)
+  return d.toLocaleString('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })
+}
+
+async function submitBodyMeasurement() {
+  errorMsg.value = ''
+  feedbackMsg.value = ''
+  if (!bodyForm.weight_kg && !bodyForm.body_fat_pct) {
+    errorMsg.value = '请至少填写体重或体脂率中的一项'
+    return
+  }
+  submittingBody.value = true
+  try {
+    const payload = {
+      weight_kg: bodyForm.weight_kg || null,
+      body_fat_pct: bodyForm.body_fat_pct || null,
+      measured_at: bodyForm.measured_at ? new Date(bodyForm.measured_at).toISOString() : null,
+      note: bodyForm.note.trim() || null
+    }
+    await apiRequest('/body-measurements', {
+      method: 'POST',
+      body: JSON.stringify(payload)
+    })
+    bodyForm.weight_kg = null
+    bodyForm.body_fat_pct = null
+    bodyForm.measured_at = ''
+    bodyForm.note = ''
+    showBodyForm.value = false
+    feedbackMsg.value = '体成分实测记录已保存'
+    await loadTodayStatus()
+  } catch (e) {
+    errorMsg.value = e.message
+  } finally {
+    submittingBody.value = false
+  }
 }
 
 const sampleChartOption = computed(() => {
