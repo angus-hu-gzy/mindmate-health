@@ -1,33 +1,37 @@
 <template>
-  <section class="space-y-4">
+  <section class="space-y-5">
     <!-- 1. 账号认证与数据主权 -->
-    <div class="rounded-2xl bg-white p-4 shadow-sm border border-slate-100 space-y-3">
-      <h2 class="text-base font-semibold">账号与数据主权</h2>
-      <p class="text-xs text-slate-500">后端状态：{{ healthText }}</p>
+    <div class="rounded-3xl bg-surface p-5 shadow-soft border border-line space-y-4">
+      <div class="flex items-center justify-between">
+        <h2 class="text-lg font-semibold tracking-tight text-ink">账号与数据主权</h2>
+        <span class="text-[11px] px-2.5 py-0.5 rounded-full bg-canvas text-ink-muted">
+          {{ healthText }}
+        </span>
+      </div>
 
-      <div v-if="!token" class="space-y-2">
+      <div v-if="!token" class="space-y-2.5">
         <input
           v-model="username"
           type="text"
           placeholder="用户名（3 位以上字母/数字）"
-          class="w-full rounded-xl border border-slate-200 px-3 py-2"
+          class="w-full rounded-2xl border border-line bg-canvas/60 px-3.5 py-2.5 text-sm text-ink focus:outline-none focus:border-brand-500 focus:bg-surface"
         />
         <input
           v-model="password"
           type="password"
           placeholder="密码（至少 6 位）"
-          class="w-full rounded-xl border border-slate-200 px-3 py-2"
+          class="w-full rounded-2xl border border-line bg-canvas/60 px-3.5 py-2.5 text-sm text-ink focus:outline-none focus:border-brand-500 focus:bg-surface"
         />
-        <div class="flex gap-2">
+        <div class="flex gap-2 pt-1">
           <button
             @click="handleRegister"
-            class="flex-1 rounded-xl bg-brand-600 text-white py-2 text-sm font-medium"
+            class="flex-1 rounded-2xl bg-brand-600 text-white py-2.5 text-sm font-medium hover:bg-brand-700 transition"
           >
             注册并初始化
           </button>
           <button
             @click="handleLogin"
-            class="flex-1 rounded-xl bg-slate-800 text-white py-2 text-sm font-medium"
+            class="flex-1 rounded-2xl bg-ink text-white py-2.5 text-sm font-medium hover:bg-ink/90 transition"
           >
             登录
           </button>
@@ -35,66 +39,71 @@
       </div>
 
       <div v-else class="space-y-3">
-        <div class="text-sm text-slate-700">
-          已登录用户：<span class="font-semibold">{{ profile?.username }}</span>（{{ profile?.nickname }}）
+        <div class="rounded-2xl bg-canvas px-4 py-3 flex items-center justify-between">
+          <div>
+            <div class="text-sm font-semibold text-ink">{{ profile?.nickname || profile?.username }}</div>
+            <div class="text-xs text-ink-muted">@{{ profile?.username }}</div>
+          </div>
+          <button
+            @click="logout"
+            class="text-xs px-3 py-1.5 rounded-full bg-surface border border-line text-ink-muted hover:text-ink transition"
+          >
+            退出登录
+          </button>
         </div>
         <div class="flex gap-2">
           <button
             @click="handleExport"
-            class="flex-1 rounded-xl bg-slate-100 text-slate-800 py-2 text-sm font-medium"
+            class="flex-1 rounded-2xl bg-canvas border border-line text-ink py-2.5 text-xs font-medium hover:bg-line/40 transition"
           >
             导出个人数据
           </button>
           <button
             @click="handleDeleteAccount"
-            class="flex-1 rounded-xl bg-rose-50 text-rose-700 py-2 text-sm font-medium"
+            class="flex-1 rounded-2xl bg-rose-50 text-rose-700 py-2.5 text-xs font-medium hover:bg-rose-100 transition"
           >
             注销并彻底清空
           </button>
         </div>
-        <button
-          @click="logout"
-          class="w-full rounded-xl border border-slate-200 py-2 text-xs text-slate-600"
-        >
-          退出登录
-        </button>
       </div>
     </div>
 
     <!-- 2. Garmin 数据导入与演示开关（登录后可用） -->
-    <div v-if="token" class="rounded-2xl bg-white p-4 shadow-sm border border-slate-100 space-y-3">
-      <h3 class="text-base font-semibold">Garmin 数据导入</h3>
-      <p class="text-xs text-slate-500 leading-relaxed">
-        支持上传 Garmin Connect 导出的 <code>UDSFile_*.json</code>、<code>*_sleepData.json</code>、活动 <code>Activities.csv</code> 或完整 <code>.zip</code> 导出包；系统会自动校验、去重并保留来源与时间戳。
-      </p>
+    <div v-if="token" class="rounded-3xl bg-surface p-5 shadow-soft border border-line space-y-4">
+      <div>
+        <h3 class="text-base font-semibold text-ink">Garmin 数据导入</h3>
+        <p class="mt-1 text-xs text-ink-muted leading-relaxed">
+          支持上传 Garmin Connect 导出的 <code>UDSFile_*.json</code>、<code>*_sleepData.json</code>、活动 <code>Activities.csv</code> 或完整 <code>.zip</code> 导出包；系统自动校验、去重并保留来源与时间戳。
+        </p>
+      </div>
 
       <input
         ref="fileInput"
         type="file"
         accept=".json,.csv,.zip"
         @change="handleFileUpload"
-        class="block w-full text-xs text-slate-600 file:mr-3 file:py-2 file:px-3 file:rounded-xl file:border-0 file:bg-brand-50 file:text-brand-700 file:font-medium"
+        class="block w-full text-xs text-ink-muted file:mr-3 file:py-2 file:px-3.5 file:rounded-xl file:border-0 file:bg-brand-50 file:text-brand-700 file:font-medium hover:file:bg-brand-100"
       />
 
-      <div v-if="lastBatch" class="rounded-xl bg-slate-50 p-3 text-xs text-slate-700 space-y-1">
-        <div class="font-medium">最近导入：{{ lastBatch.file_name }}（{{ lastBatch.status }}）</div>
+      <div v-if="lastBatch" class="rounded-2xl bg-canvas p-3.5 text-xs text-ink-muted space-y-1 tabular-nums">
+        <div class="font-medium text-ink">最近导入：{{ lastBatch.file_name }}（{{ lastBatch.status }}）</div>
         <div>
           总计 {{ lastBatch.total_records }} · 新增 {{ lastBatch.inserted_count }} · 更新 {{ lastBatch.updated_count }} · 跳过 {{ lastBatch.skipped_count }} · 错误 {{ lastBatch.error_count }}
         </div>
       </div>
 
-      <div class="pt-2 border-t border-slate-100 space-y-2">
-        <div class="text-xs font-medium text-slate-600">无设备体验：演示数据开关（明确标注，不混入真实基线）</div>
+      <div class="pt-3 border-t border-line/80 space-y-2.5">
+        <div class="text-xs font-medium text-ink-muted">无设备体验：演示数据开关（明确标注，不混入真实基线）</div>
         <div class="flex gap-2">
           <button
             @click="handleSeedDemo"
-            class="flex-1 rounded-xl bg-amber-100 text-amber-900 py-2 text-xs font-semibold"
+            class="flex-1 rounded-2xl bg-warm-100 border border-warm-600/20 text-warm-700 py-2.5 text-xs font-semibold hover:bg-warm-100/80 transition"
           >
             加载 5 天演示数据
           </button>
           <button
             @click="handleClearDemo"
-            class="flex-1 rounded-xl bg-slate-100 text-slate-700 py-2 text-xs font-medium"
+            class="flex-1 rounded-2xl bg-canvas border border-line text-ink-muted py-2.5 text-xs font-medium hover:text-ink transition"
           >
             清除演示数据
           </button>
@@ -103,52 +112,71 @@
     </div>
 
     <!-- 3. 偏好与 AI 分析授权 -->
-    <div v-if="token && prefs" class="rounded-2xl bg-white p-4 shadow-sm border border-slate-100 space-y-3">
-      <h3 class="text-base font-semibold">陪伴偏好与授权</h3>
-      <label class="flex items-center justify-between text-sm">
+    <div v-if="token && prefs" class="rounded-3xl bg-surface p-5 shadow-soft border border-line space-y-4">
+      <h3 class="text-base font-semibold text-ink">陪伴偏好与授权</h3>
+
+      <label class="flex items-center justify-between text-sm text-ink rounded-2xl bg-canvas px-4 py-3">
         <span>允许 AI 基于健康记录生成建议</span>
         <input type="checkbox" v-model="prefs.allow_ai_analysis" @change="savePrefs" class="h-5 w-5 accent-brand-600" />
       </label>
-      <label class="block space-y-1 text-xs">
-        <span class="text-slate-600">陪伴沟通风格</span>
+
+      <label class="block space-y-1.5 text-xs">
+        <span class="text-ink-muted font-medium">陪伴沟通风格</span>
         <select
           v-model="prefs.companion_style"
           @change="savePrefs"
-          class="w-full rounded-xl border border-slate-200 px-3 py-2 bg-white"
+          class="w-full rounded-2xl border border-line px-3.5 py-2.5 bg-canvas/60 text-sm text-ink"
         >
           <option value="gentle_practical">温和共情 + 务实小建议</option>
           <option value="quiet_minimal">极简少打扰</option>
           <option value="playful_coach">轻松鼓励式</option>
         </select>
       </label>
-      <div class="grid grid-cols-2 gap-2 text-xs">
-        <label class="space-y-1 text-slate-600">静默开始
-          <input v-model="prefs.quiet_hours.start" type="time" @change="savePrefs" class="w-full rounded-xl border border-slate-200 px-3 py-2" />
+
+      <div class="grid grid-cols-2 gap-2.5 text-xs">
+        <label class="space-y-1.5 text-ink-muted">
+          <span>静默开始</span>
+          <input v-model="prefs.quiet_hours.start" type="time" @change="savePrefs" class="w-full rounded-2xl border border-line bg-canvas/60 px-3 py-2 text-ink tabular-nums" />
         </label>
-        <label class="space-y-1 text-slate-600">静默结束
-          <input v-model="prefs.quiet_hours.end" type="time" @change="savePrefs" class="w-full rounded-xl border border-slate-200 px-3 py-2" />
-        </label>
-      </div>
-      <div class="space-y-1">
-        <div class="text-xs text-slate-600">屏蔽不想接收的建议类型</div>
-        <label v-for="category in preferenceCategories" :key="category.value" class="flex items-center gap-2 text-xs text-slate-600">
-          <input v-model="prefs.muted_categories" type="checkbox" :value="category.value" @change="savePrefs" class="accent-brand-600" />
-          {{ category.label }}
+        <label class="space-y-1.5 text-ink-muted">
+          <span>静默结束</span>
+          <input v-model="prefs.quiet_hours.end" type="time" @change="savePrefs" class="w-full rounded-2xl border border-line bg-canvas/60 px-3 py-2 text-ink tabular-nums" />
         </label>
       </div>
-      <div class="space-y-1">
-        <div class="text-xs text-slate-600">偏好的建议时长（分钟）</div>
-        <div class="flex flex-wrap gap-3">
-          <label v-for="duration in [5, 10, 15, 20, 30, 45, 60]" :key="duration" class="flex items-center gap-1 text-xs text-slate-600">
-            <input v-model.number="prefs.preferred_durations" type="checkbox" :value="duration" @change="savePrefs" class="accent-brand-600" />
+
+      <div class="space-y-2">
+        <div class="text-xs font-medium text-ink-muted">屏蔽不想接收的建议类型</div>
+        <div class="flex flex-wrap gap-2">
+          <label
+            v-for="category in preferenceCategories"
+            :key="category.value"
+            class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs cursor-pointer transition"
+            :class="prefs.muted_categories.includes(category.value) ? 'bg-brand-700 text-white border border-brand-700' : 'bg-canvas border border-line text-ink-muted'"
+          >
+            <input v-model="prefs.muted_categories" type="checkbox" :value="category.value" @change="savePrefs" class="sr-only" />
+            {{ category.label }}
+          </label>
+        </div>
+      </div>
+
+      <div class="space-y-2">
+        <div class="text-xs font-medium text-ink-muted">偏好的建议时长（分钟）</div>
+        <div class="flex flex-wrap gap-2">
+          <label
+            v-for="duration in [5, 10, 15, 20, 30, 45, 60]"
+            :key="duration"
+            class="inline-flex items-center justify-center min-w-[44px] px-3 py-1.5 rounded-full text-xs font-medium tabular-nums cursor-pointer transition"
+            :class="prefs.preferred_durations.includes(duration) ? 'bg-brand-600 text-white border border-brand-600' : 'bg-canvas border border-line text-ink-muted'"
+          >
+            <input v-model.number="prefs.preferred_durations" type="checkbox" :value="duration" @change="savePrefs" class="sr-only" />
             {{ duration }}
           </label>
         </div>
       </div>
     </div>
 
-    <p v-if="message" class="text-xs text-brand-700 text-center">{{ message }}</p>
-    <p v-if="error" class="text-xs text-rose-600 text-center">{{ error }}</p>
+    <p v-if="message" class="text-xs text-brand-700 text-center font-medium">{{ message }}</p>
+    <p v-if="error" class="text-xs text-rose-700 text-center">{{ error }}</p>
   </section>
 </template>
 

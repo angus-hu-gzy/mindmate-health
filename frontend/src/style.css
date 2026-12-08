@@ -6,7 +6,10 @@
   html,
   body {
     min-height: 100dvh;
-    background-color: #f8fafc;
+    background-color: #F6F5F0;
+    color: #1B201E;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
   }
 
   /* 防止 iPhone Safari 在输入字体小于 16px 时自动放大页面 */
@@ -17,6 +20,10 @@
   }
 }
 
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
 .safe-pb {
-  padding-bottom: max(1rem, env(safe-area-inset-bottom));
+  padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
 }

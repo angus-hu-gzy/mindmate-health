@@ -1,188 +1,199 @@
 <template>
-  <section class="space-y-4">
+  <section class="space-y-5">
     <!-- 未登录引导 -->
     <div
       v-if="!isLoggedIn"
-      class="rounded-2xl bg-white p-5 shadow-sm border border-slate-100 space-y-3"
+      class="rounded-3xl bg-surface p-6 shadow-soft border border-line space-y-4"
     >
-      <h2 class="text-base font-semibold">兴趣探索与亲和度演化</h2>
-      <p class="text-sm text-slate-600">
-        登录后可添加你感兴趣的活动，记录每次体验的快乐感与投入感，系统会根据反馈动态演化亲和度排序与下次推荐。
-      </p>
+      <div class="space-y-1.5">
+        <p class="text-xs font-medium text-brand-600">兴趣探索</p>
+        <h2 class="text-xl font-semibold tracking-tight text-ink">发现带来放松与投入感的小事</h2>
+        <p class="text-sm text-ink-muted leading-relaxed">
+          登录后可记录想尝试的活动，每次体验后用快乐感与投入感反馈，动态演化你的兴趣亲和度。
+        </p>
+      </div>
       <RouterLink
         to="/"
-        class="inline-block rounded-xl bg-brand-600 text-white px-4 py-2 text-sm font-medium"
+        class="inline-flex items-center justify-center rounded-2xl bg-brand-600 text-white px-5 py-2.5 text-sm font-medium hover:bg-brand-700 transition"
       >
         返回首页登录 / 一键体验
       </RouterLink>
     </div>
 
     <template v-else>
-      <!-- 1. 动态推荐卡 -->
-      <div class="rounded-2xl bg-white p-4 shadow-sm border border-slate-100 space-y-3">
-        <div class="flex items-center justify-between">
+      <!-- 1. 此刻值得尝试 -->
+      <div class="rounded-3xl bg-surface p-5 shadow-soft border border-line space-y-4">
+        <div class="flex items-start justify-between gap-2">
           <div>
-            <h2 class="text-base font-semibold">此刻值得尝试</h2>
-            <p class="text-xs text-slate-500 mt-0.5">
-              {{ suggestionData?.context_note || '根据你的兴趣反馈与近期状态动态生成' }}
+            <h2 class="text-xl font-semibold tracking-tight text-ink">此刻值得尝试</h2>
+            <p class="text-xs text-ink-muted mt-0.5 leading-relaxed">
+              {{ suggestionData?.context_note || '结合兴趣亲和度与近期主观状态动态推荐' }}
             </p>
           </div>
           <button
             @click="loadAll"
-            class="text-xs text-brand-700 hover:underline shrink-0"
+            title="刷新推荐"
+            class="w-8 h-8 rounded-full border border-line bg-canvas/70 text-ink-muted hover:text-ink flex items-center justify-center transition shrink-0"
           >
-            刷新
+            <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M21 12a9 9 0 1 1-2.64-6.36" />
+              <path d="M21 3v6h-6" />
+            </svg>
           </button>
         </div>
 
-        <div
-          v-if="suggestionData?.suggestions?.length"
-          class="space-y-2.5"
-        >
+        <div v-if="suggestionData?.suggestions?.length" class="space-y-2.5">
           <div
             v-for="item in suggestionData.suggestions"
             :key="`${item.kind}-${item.name}`"
-            class="rounded-xl bg-slate-50 p-3 border border-slate-100 space-y-1.5"
+            class="rounded-2xl bg-canvas p-3.5 border border-line/80 space-y-2"
           >
             <div class="flex items-center justify-between gap-2">
               <div class="flex items-center gap-2 min-w-0">
                 <span
-                  class="px-2 py-0.5 rounded-full text-[11px] font-medium shrink-0"
+                  class="px-2.5 py-0.5 rounded-full text-[11px] font-medium shrink-0"
                   :class="kindBadgeClass(item.kind)"
                 >
                   {{ kindLabel(item.kind) }}
                 </span>
-                <span class="text-sm font-semibold text-slate-900 truncate">{{ item.name }}</span>
+                <span class="text-sm font-semibold text-ink truncate">{{ item.name }}</span>
               </div>
-              <span class="text-[11px] text-slate-500 shrink-0">
-                建议 {{ item.suggested_minutes }} 分钟
+              <span class="text-[11px] text-ink-subtle shrink-0 tabular-nums">
+                {{ item.suggested_minutes }} 分钟
               </span>
             </div>
-            <p class="text-xs text-slate-600 leading-relaxed">{{ item.reason }}</p>
-            <div class="pt-1 flex items-center gap-2">
+            <p class="text-xs text-ink-muted leading-relaxed">{{ item.reason }}</p>
+            <div class="pt-0.5">
               <button
                 v-if="item.interest_id"
                 @click="openTryForm(item.interest_id)"
-                class="rounded-lg bg-brand-600 text-white px-3 py-1 text-xs font-medium hover:bg-brand-700"
+                class="rounded-xl bg-brand-600 text-white px-3.5 py-1.5 text-xs font-medium hover:bg-brand-700 transition"
               >
-                去记录一次体验
+                去记录体验
               </button>
               <button
                 v-else
                 @click="quickAddPreset(item.name, item.category, 'ai_suggested')"
-                class="rounded-lg bg-emerald-600 text-white px-3 py-1 text-xs font-medium hover:bg-emerald-700"
+                class="rounded-xl bg-surface border border-line text-ink px-3.5 py-1.5 text-xs font-medium hover:bg-brand-50 hover:text-brand-700 transition"
               >
-                + 加入我的兴趣列表
+                + 加入兴趣清单
               </button>
             </div>
           </div>
         </div>
       </div>
 
-      <!-- 2. 添加新兴趣 -->
-      <div class="rounded-2xl bg-white p-4 shadow-sm border border-slate-100 space-y-3">
-        <h3 class="text-sm font-semibold text-slate-900">添加兴趣项</h3>
-        <form @submit.prevent="handleCreateInterest" class="space-y-2.5">
-          <div class="flex gap-2">
-            <input
-              v-model="newName"
-              type="text"
-              placeholder="例如：夜跑、吉他弹唱、胶片摄影"
-              maxlength="100"
-              class="flex-1 rounded-xl border border-slate-200 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500"
-            />
-            <select
-              v-model="newCategory"
-              class="rounded-xl border border-slate-200 px-2.5 py-2 text-sm bg-white"
-            >
-              <option v-for="(label, key) in CATEGORY_LABELS" :key="key" :value="key">
-                {{ label }}
-              </option>
-            </select>
+      <!-- 2. 我的兴趣清单（优先展示，添加收进右上角切换） -->
+      <div class="rounded-3xl bg-surface p-5 shadow-soft border border-line space-y-4">
+        <div class="flex items-center justify-between">
+          <div>
+            <h3 class="text-sm font-semibold text-ink">
+              我的兴趣清单（{{ interests.length }}）
+            </h3>
+            <p class="text-[11px] text-ink-subtle mt-0.5">按体验后的亲和度自动排序</p>
           </div>
           <button
-            type="submit"
-            :disabled="submitting || !newName.trim()"
-            class="w-full rounded-xl bg-brand-600 text-white py-2 text-sm font-medium disabled:opacity-50"
+            @click="showAddForm = !showAddForm"
+            class="text-xs font-medium px-3 py-1.5 rounded-full transition"
+            :class="showAddForm ? 'bg-canvas text-ink-muted' : 'bg-brand-50 text-brand-700 hover:bg-brand-100'"
           >
-            {{ submitting ? '添加中...' : '添加到探索列表' }}
+            {{ showAddForm ? '收起' : '+ 添加兴趣' }}
           </button>
-        </form>
+        </div>
 
-        <!-- 快速预设标签 -->
-        <div v-if="availablePresets.length" class="pt-1 space-y-1.5">
-          <div class="text-xs text-slate-500">大学生常见轻探索灵感（点击即添加）：</div>
-          <div class="flex flex-wrap gap-1.5">
+        <!-- 按需展开的新增表单 -->
+        <div v-if="showAddForm" class="rounded-2xl bg-canvas p-3.5 border border-line/80 space-y-3">
+          <form @submit.prevent="handleCreateInterest" class="space-y-2.5">
+            <div class="flex gap-2">
+              <input
+                v-model="newName"
+                type="text"
+                placeholder="例如：夜跑、吉他弹唱、胶片摄影"
+                maxlength="100"
+                class="flex-1 rounded-xl border border-line bg-surface px-3 py-2 text-sm text-ink focus:outline-none focus:border-brand-500"
+              />
+              <select
+                v-model="newCategory"
+                class="rounded-xl border border-line px-2.5 py-2 text-sm bg-surface text-ink"
+              >
+                <option v-for="(label, key) in CATEGORY_LABELS" :key="key" :value="key">
+                  {{ label }}
+                </option>
+              </select>
+            </div>
             <button
-              v-for="preset in availablePresets"
-              :key="preset.name"
-              @click="quickAddPreset(preset.name, preset.category, 'preset')"
-              class="px-2.5 py-1 rounded-full text-xs bg-slate-100 text-slate-700 hover:bg-brand-50 hover:text-brand-700 transition"
+              type="submit"
+              :disabled="submitting || !newName.trim()"
+              class="w-full rounded-xl bg-ink text-white py-2.5 text-sm font-medium disabled:opacity-50"
             >
-              + {{ preset.name }}
+              {{ submitting ? '添加中...' : '添加到探索清单' }}
             </button>
+          </form>
+
+          <div v-if="availablePresets.length" class="space-y-1.5">
+            <div class="text-[11px] text-ink-subtle">快速灵感（点击即添加）：</div>
+            <div class="flex flex-wrap gap-1.5">
+              <button
+                v-for="preset in availablePresets"
+                :key="preset.name"
+                @click="quickAddPreset(preset.name, preset.category, 'preset')"
+                class="px-2.5 py-1 rounded-full text-xs bg-surface border border-line text-ink-muted hover:text-brand-700 hover:border-brand-200 transition"
+              >
+                + {{ preset.name }}
+              </button>
+            </div>
           </div>
         </div>
 
-        <p v-if="notice" class="text-xs text-emerald-700 bg-emerald-50 rounded-xl px-3 py-2">
+        <p v-if="notice" class="text-xs text-brand-700 bg-brand-50 border border-brand-200/70 rounded-2xl px-3.5 py-2.5">
           {{ notice }}
         </p>
-        <p v-if="errorMsg" class="text-xs text-rose-700 bg-rose-50 rounded-xl px-3 py-2">
+        <p v-if="errorMsg" class="text-xs text-rose-700 bg-rose-50 rounded-2xl px-3.5 py-2.5">
           {{ errorMsg }}
         </p>
-      </div>
 
-      <!-- 3. 我的兴趣清单（按亲和度实时排序） -->
-      <div class="rounded-2xl bg-white p-4 shadow-sm border border-slate-100 space-y-3">
-        <div class="flex items-center justify-between">
-          <h3 class="text-sm font-semibold text-slate-900">
-            我的兴趣清单（{{ interests.length }}）
-          </h3>
-          <span class="text-[11px] text-slate-400">按亲和度从高到低排序</span>
-        </div>
-
-        <div v-if="loading" class="text-xs text-slate-500 py-4 text-center">加载中...</div>
+        <div v-if="loading" class="text-xs text-ink-subtle py-4 text-center">加载中...</div>
 
         <div
           v-else-if="!interests.length"
-          class="rounded-xl bg-slate-50 p-4 text-center text-xs text-slate-500"
+          class="rounded-2xl bg-canvas p-5 text-center text-xs text-ink-muted"
         >
-          还没有兴趣记录，点击上方灵感标签或输入一个你想尝试的活动吧。
+          还没有兴趣记录，点击右上角「+ 添加兴趣」或从上方灵感一键加入吧。
         </div>
 
         <div v-else class="space-y-3">
           <div
             v-for="item in interests"
             :key="item.id"
-            class="rounded-xl border border-slate-100 bg-slate-50/60 p-3.5 space-y-2.5"
+            class="rounded-2xl border border-line/90 bg-canvas/50 p-4 space-y-3"
           >
             <div class="flex items-start justify-between gap-2">
               <div class="min-w-0">
                 <div class="flex items-center gap-2">
-                  <span class="text-sm font-semibold text-slate-900 truncate">{{ item.name }}</span>
-                  <span class="px-2 py-0.5 rounded-full text-[10px] bg-white border border-slate-200 text-slate-600">
+                  <span class="text-sm font-semibold text-ink truncate">{{ item.name }}</span>
+                  <span class="px-2 py-0.5 rounded-full text-[10px] bg-surface border border-line text-ink-muted">
                     {{ CATEGORY_LABELS[item.category] || item.category }}
                   </span>
                 </div>
-                <div class="mt-1 text-[11px] text-slate-500 flex flex-wrap gap-x-3 gap-y-0.5">
-                  <span>尝试 {{ item.try_count }} 次</span>
-                  <span>快乐感 {{ item.avg_pleasure ?? '—' }}/5</span>
-                  <span>投入感 {{ item.avg_engagement ?? '—' }}/5</span>
+                <div class="mt-1 text-[11px] text-ink-muted flex flex-wrap gap-x-3 gap-y-0.5 tabular-nums">
+                  <span>体验 {{ item.try_count }} 次</span>
+                  <span>快乐 {{ item.avg_pleasure ?? '—' }}/5</span>
+                  <span>投入 {{ item.avg_engagement ?? '—' }}/5</span>
                 </div>
               </div>
 
               <div class="text-right shrink-0">
-                <div class="text-sm font-bold text-brand-700">
+                <div class="text-base font-semibold text-brand-700 tabular-nums">
                   {{ Math.round(item.affinity_score * 100) }}%
                 </div>
-                <div class="text-[10px] text-slate-400">亲和度</div>
+                <div class="text-[10px] text-ink-subtle">亲和度</div>
               </div>
             </div>
 
             <!-- 亲和度进度条 -->
-            <div class="h-2 w-full rounded-full bg-slate-200 overflow-hidden">
+            <div class="h-1.5 w-full rounded-full bg-line overflow-hidden">
               <div
-                class="h-full rounded-full bg-gradient-to-r from-brand-500 to-emerald-500 transition-all duration-300"
+                class="h-full rounded-full bg-brand-600 transition-all duration-300"
                 :style="{ width: `${Math.round(item.affinity_score * 100)}%` }"
               ></div>
             </div>
@@ -190,93 +201,106 @@
             <div class="flex items-center justify-between pt-0.5">
               <button
                 @click="toggleTryForm(item.id)"
-                class="rounded-lg bg-white border border-brand-200 text-brand-700 px-3 py-1 text-xs font-medium hover:bg-brand-50"
+                class="rounded-xl bg-surface border border-line text-ink px-3 py-1.5 text-xs font-medium hover:border-brand-500 hover:text-brand-700 transition"
               >
                 {{ activeTryId === item.id ? '收起记录' : '记录一次体验' }}
               </button>
               <button
                 @click="handleDelete(item.id, item.name)"
-                class="text-[11px] text-slate-400 hover:text-rose-600"
+                class="text-[11px] text-ink-subtle hover:text-rose-600 transition"
               >
-                删除
+                移除
               </button>
             </div>
 
-            <!-- 展开的体验反馈表单 -->
+            <!-- 体验反馈表单（点按刻度条） -->
             <form
               v-if="activeTryId === item.id"
               @submit.prevent="submitTry(item.id)"
-              class="mt-2 rounded-xl bg-white p-3 border border-slate-200 space-y-2.5"
+              class="mt-1 rounded-2xl bg-surface p-3.5 border border-line space-y-3"
             >
               <div class="grid grid-cols-2 gap-2.5">
-                <label class="block text-xs text-slate-600">
+                <label class="block text-xs text-ink-muted">
                   投入时长（分钟）
                   <input
                     v-model.number="tryForm.actual_minutes"
                     type="number"
                     min="1"
                     max="480"
-                    class="mt-1 w-full rounded-lg border border-slate-200 px-2.5 py-1.5 text-sm"
+                    class="mt-1 w-full rounded-xl border border-line bg-canvas/50 px-2.5 py-1.5 text-sm text-ink tabular-nums"
                   />
                 </label>
-                <label class="block text-xs text-slate-600">
-                  行动后恢复感
-                  <select
-                    v-model="tryForm.recovery_effect"
-                    class="mt-1 w-full rounded-lg border border-slate-200 px-2 py-1.5 text-sm bg-white"
-                  >
-                    <option value="recharged">充电放松</option>
-                    <option value="neutral">平平/一般</option>
-                    <option value="drained">有点消耗</option>
-                  </select>
-                </label>
+                <div class="block text-xs text-ink-muted">
+                  行动后感受
+                  <div class="mt-1 grid grid-cols-3 gap-1">
+                    <button
+                      v-for="opt in recoveryOptions"
+                      :key="opt.value"
+                      type="button"
+                      @click="tryForm.recovery_effect = opt.value"
+                      class="py-1.5 rounded-xl text-[11px] font-medium transition"
+                      :class="
+                        tryForm.recovery_effect === opt.value
+                          ? 'bg-ink text-white'
+                          : 'bg-canvas text-ink-muted'
+                      "
+                    >
+                      {{ opt.label }}
+                    </button>
+                  </div>
+                </div>
               </div>
 
-              <div class="grid grid-cols-2 gap-3">
-                <label class="block text-xs text-slate-600">
-                  快乐感：<strong>{{ tryForm.pleasure_score }} / 5</strong>
-                  <input
-                    v-model.number="tryForm.pleasure_score"
-                    type="range"
-                    min="1"
-                    max="5"
-                    class="mt-1 w-full accent-brand-600"
-                  />
-                </label>
-                <label class="block text-xs text-slate-600">
-                  投入感：<strong>{{ tryForm.engagement_score }} / 5</strong>
-                  <input
-                    v-model.number="tryForm.engagement_score"
-                    type="range"
-                    min="1"
-                    max="5"
-                    class="mt-1 w-full accent-emerald-600"
-                  />
-                </label>
+              <div class="space-y-2">
+                <div class="flex items-center justify-between gap-2">
+                  <span class="text-xs text-ink-muted w-12">快乐感</span>
+                  <div class="flex-1 grid grid-cols-5 gap-1.5">
+                    <button
+                      v-for="n in 5"
+                      :key="`tp-${n}`"
+                      type="button"
+                      @click="tryForm.pleasure_score = n"
+                      class="h-8 rounded-xl text-xs font-medium tabular-nums transition"
+                      :class="tryForm.pleasure_score === n ? 'bg-brand-600 text-white' : 'bg-canvas text-ink-muted'"
+                    >
+                      {{ n }}
+                    </button>
+                  </div>
+                </div>
+                <div class="flex items-center justify-between gap-2">
+                  <span class="text-xs text-ink-muted w-12">投入感</span>
+                  <div class="flex-1 grid grid-cols-5 gap-1.5">
+                    <button
+                      v-for="n in 5"
+                      :key="`te-${n}`"
+                      type="button"
+                      @click="tryForm.engagement_score = n"
+                      class="h-8 rounded-xl text-xs font-medium tabular-nums transition"
+                      :class="tryForm.engagement_score === n ? 'bg-brand-600 text-white' : 'bg-canvas text-ink-muted'"
+                    >
+                      {{ n }}
+                    </button>
+                  </div>
+                </div>
               </div>
 
-              <div class="flex items-center gap-2 text-xs text-slate-600">
-                <input
-                  id="would-repeat"
-                  v-model="tryForm.would_repeat"
-                  type="checkbox"
-                  class="rounded border-slate-300"
-                />
-                <label for="would-repeat">下次还愿意再尝试</label>
-              </div>
+              <label class="flex items-center gap-2 text-xs text-ink-muted">
+                <input v-model="tryForm.would_repeat" type="checkbox" class="accent-brand-600" />
+                下次还愿意再尝试
+              </label>
 
               <input
                 v-model="tryForm.comment"
                 type="text"
                 placeholder="可选：记一句当下感受"
                 maxlength="200"
-                class="w-full rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs"
+                class="w-full rounded-xl border border-line bg-canvas/50 px-3 py-2 text-xs text-ink"
               />
 
               <button
                 type="submit"
                 :disabled="submittingTry"
-                class="w-full rounded-lg bg-emerald-600 text-white py-2 text-xs font-medium disabled:opacity-50"
+                class="w-full rounded-xl bg-brand-600 text-white py-2.5 text-xs font-medium hover:bg-brand-700 transition disabled:opacity-50"
               >
                 {{ submittingTry ? '保存中...' : '提交反馈并更新亲和度' }}
               </button>
@@ -302,10 +326,17 @@ const CATEGORY_LABELS = {
   other: '其他'
 }
 
+const recoveryOptions = [
+  { value: 'recharged', label: '充电' },
+  { value: 'neutral', label: '一般' },
+  { value: 'drained', label: '消耗' }
+]
+
 const isLoggedIn = computed(() => Boolean(getAuthToken()))
 const loading = ref(false)
 const submitting = ref(false)
 const submittingTry = ref(false)
+const showAddForm = ref(false)
 const notice = ref('')
 const errorMsg = ref('')
 
@@ -340,10 +371,10 @@ function kindLabel(kind) {
 
 function kindBadgeClass(kind) {
   return {
-    favorite: 'bg-brand-100 text-brand-800',
-    revisit: 'bg-amber-100 text-amber-800',
-    new_idea: 'bg-emerald-100 text-emerald-800'
-  }[kind] || 'bg-slate-200 text-slate-700'
+    favorite: 'bg-brand-50 text-brand-700',
+    revisit: 'bg-warm-100 text-warm-700',
+    new_idea: 'bg-surface border border-line text-ink-muted'
+  }[kind] || 'bg-surface text-ink-muted'
 }
 
 async function loadAll() {
@@ -380,6 +411,7 @@ async function handleCreateInterest() {
     })
     notice.value = `已添加兴趣「${newName.value.trim()}」`
     newName.value = ''
+    showAddForm.value = false
     await loadAll()
   } catch (err) {
     errorMsg.value = err.message
@@ -396,7 +428,7 @@ async function quickAddPreset(name, category, origin) {
       method: 'POST',
       body: JSON.stringify({ name, category, origin })
     })
-    notice.value = `已加入「${name}」，可以记录第一次体验来校准亲和度`
+    notice.value = `已加入「${name}」，记录第一次体验即可校准亲和度`
     await loadAll()
   } catch (err) {
     errorMsg.value = err.message

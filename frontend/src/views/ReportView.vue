@@ -1,17 +1,20 @@
 <template>
-  <section class="space-y-4">
+  <section class="space-y-5">
     <!-- 未登录引导 -->
     <div
       v-if="!isLoggedIn"
-      class="rounded-2xl bg-white p-5 shadow-sm border border-slate-100 space-y-3"
+      class="rounded-3xl bg-surface p-6 shadow-soft border border-line space-y-4"
     >
-      <h2 class="text-base font-semibold">成长与趋势报告</h2>
-      <p class="text-sm text-slate-600">
-        登录后可查看近 7 / 14 / 30 天的睡眠与压力趋势、主观精力心情曲线，以及不同活动与情绪之间的关联分析。
-      </p>
+      <div class="space-y-1.5">
+        <p class="text-xs font-medium text-brand-600">成长报告</p>
+        <h2 class="text-xl font-semibold tracking-tight text-ink">看见身心趋势与活动关联</h2>
+        <p class="text-sm text-ink-muted leading-relaxed">
+          登录后可查看近 7 / 14 / 30 天的睡眠与压力趋势、主观心情曲线，以及不同活动对状态的影响线索。
+        </p>
+      </div>
       <RouterLink
         to="/"
-        class="inline-block rounded-xl bg-brand-600 text-white px-4 py-2 text-sm font-medium"
+        class="inline-flex items-center justify-center rounded-2xl bg-brand-600 text-white px-5 py-2.5 text-sm font-medium hover:bg-brand-700 transition"
       >
         返回首页登录 / 一键体验
       </RouterLink>
@@ -19,164 +22,166 @@
 
     <template v-else>
       <!-- 1. 头部与时间窗口切换 -->
-      <div class="rounded-2xl bg-white p-4 shadow-sm border border-slate-100 space-y-2.5">
+      <div class="rounded-3xl bg-surface p-5 shadow-soft border border-line space-y-3">
         <div class="flex items-center justify-between gap-2">
           <div class="flex items-center gap-2">
-            <h2 class="text-base font-semibold">身心成长报告</h2>
+            <h2 class="text-xl font-semibold tracking-tight text-ink">成长报告</h2>
             <span
               v-if="report?.is_demo_data"
-              class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-amber-100 text-amber-800"
+              class="px-2.5 py-0.5 rounded-full text-[11px] font-medium bg-warm-100 text-warm-700"
             >
               演示数据
             </span>
           </div>
-          <div class="flex items-center gap-1 bg-slate-100 p-0.5 rounded-xl">
+          <div class="flex items-center gap-1 bg-canvas p-1 rounded-full border border-line/80">
             <button
               v-for="d in [7, 14, 30]"
               :key="d"
               @click="selectDays(d)"
-              class="px-2.5 py-1 rounded-lg text-xs font-medium transition"
-              :class="days === d ? 'bg-white text-brand-700 shadow-sm' : 'text-slate-600'"
+              class="px-3 py-1 rounded-full text-xs font-medium transition"
+              :class="days === d ? 'bg-surface text-brand-700 shadow-soft' : 'text-ink-muted hover:text-ink'"
             >
-              近{{ d }}天
+              {{ d }}天
             </button>
           </div>
         </div>
 
-        <p v-if="report?.data_notice" class="text-xs text-slate-600 leading-relaxed">
+        <p v-if="report?.data_notice" class="text-xs text-ink-muted leading-relaxed">
           {{ report.data_notice }}
         </p>
-        <p v-if="errorMsg" class="text-xs text-rose-700 bg-rose-50 rounded-xl px-3 py-2">
+        <p v-if="errorMsg" class="text-xs text-rose-700 bg-rose-50 rounded-2xl px-3 py-2">
           {{ errorMsg }}
         </p>
       </div>
 
       <!-- 2. 核心指标四宫格 -->
       <div v-if="report" class="grid grid-cols-2 gap-3">
-        <div class="rounded-2xl bg-white p-3.5 shadow-sm border border-slate-100">
-          <div class="text-xs text-slate-500">平均睡眠</div>
-          <div class="mt-1 text-lg font-semibold text-slate-900">
-            {{ report.summary.avg_sleep_hours != null ? `${report.summary.avg_sleep_hours} 小时` : '暂无' }}
+        <div class="rounded-2xl bg-surface p-4 shadow-soft border border-line">
+          <div class="text-xs text-ink-muted">平均睡眠</div>
+          <div class="mt-1.5 text-xl font-semibold text-ink tabular-nums">
+            {{ report.summary.avg_sleep_hours != null ? `${report.summary.avg_sleep_hours}h` : '—' }}
           </div>
-          <div class="text-[11px] text-slate-500 mt-0.5">
-            静息心率：{{ report.summary.avg_resting_hr != null ? `${report.summary.avg_resting_hr} bpm` : '暂无' }}
-          </div>
-        </div>
-
-        <div class="rounded-2xl bg-white p-3.5 shadow-sm border border-slate-100">
-          <div class="text-xs text-slate-500">平均压力 / 步数</div>
-          <div class="mt-1 text-lg font-semibold text-slate-900">
-            {{ report.summary.avg_stress != null ? report.summary.avg_stress : '暂无' }}
-          </div>
-          <div class="text-[11px] text-slate-500 mt-0.5">
-            日均步数：{{ report.summary.avg_steps != null ? `${report.summary.avg_steps} 步` : '暂无' }}
+          <div class="text-[11px] text-ink-subtle mt-1 tabular-nums">
+            静息心率 {{ report.summary.avg_resting_hr != null ? `${report.summary.avg_resting_hr} bpm` : '—' }}
           </div>
         </div>
 
-        <div class="rounded-2xl bg-white p-3.5 shadow-sm border border-slate-100">
-          <div class="text-xs text-slate-500">主观心情 / 精力</div>
-          <div class="mt-1 text-lg font-semibold text-slate-900">
-            {{ report.summary.avg_mood != null ? `${report.summary.avg_mood} / 5` : '暂无' }}
+        <div class="rounded-2xl bg-surface p-4 shadow-soft border border-line">
+          <div class="text-xs text-ink-muted">平均压力</div>
+          <div class="mt-1.5 text-xl font-semibold text-ink tabular-nums">
+            {{ report.summary.avg_stress != null ? report.summary.avg_stress : '—' }}
           </div>
-          <div class="text-[11px] text-slate-500 mt-0.5">
-            精力均值：{{ report.summary.avg_energy != null ? `${report.summary.avg_energy} / 5` : '暂无' }}（{{ report.summary.checkin_count }} 次打卡）
+          <div class="text-[11px] text-ink-subtle mt-1 tabular-nums">
+            日均步数 {{ report.summary.avg_steps != null ? Number(report.summary.avg_steps).toLocaleString('zh-CN') : '—' }}
           </div>
         </div>
 
-        <div class="rounded-2xl bg-white p-3.5 shadow-sm border border-slate-100">
-          <div class="text-xs text-slate-500">活动与兴趣投入</div>
-          <div class="mt-1 text-lg font-semibold text-slate-900">
-            {{ report.summary.total_activity_minutes }} 分钟
+        <div class="rounded-2xl bg-surface p-4 shadow-soft border border-line">
+          <div class="text-xs text-ink-muted">主观心情</div>
+          <div class="mt-1.5 text-xl font-semibold text-ink tabular-nums">
+            {{ report.summary.avg_mood != null ? `${report.summary.avg_mood} / 5` : '—' }}
           </div>
-          <div class="text-[11px] text-slate-500 mt-0.5">
+          <div class="text-[11px] text-ink-subtle mt-1 tabular-nums">
+            精力 {{ report.summary.avg_energy != null ? `${report.summary.avg_energy}/5` : '—' }} · {{ report.summary.checkin_count }} 次打卡
+          </div>
+        </div>
+
+        <div class="rounded-2xl bg-surface p-4 shadow-soft border border-line">
+          <div class="text-xs text-ink-muted">活动与探索</div>
+          <div class="mt-1.5 text-xl font-semibold text-ink tabular-nums">
+            {{ report.summary.total_activity_minutes }}
+            <span class="text-xs font-normal text-ink-subtle">分钟</span>
+          </div>
+          <div class="text-[11px] text-ink-subtle mt-1 tabular-nums">
             {{ report.summary.activity_count }} 次活动 · {{ report.summary.interest_try_count }} 次兴趣体验
           </div>
         </div>
       </div>
 
       <!-- 3. ECharts 睡眠与压力周趋势 -->
-      <div v-if="report" class="rounded-2xl bg-white p-4 shadow-sm border border-slate-100 space-y-2">
+      <div v-if="report" class="rounded-3xl bg-surface p-5 shadow-soft border border-line space-y-2">
         <div class="flex items-center justify-between">
-          <h3 class="text-sm font-semibold text-slate-900">睡眠时长与压力趋势</h3>
-          <span class="text-[11px] text-slate-400">{{ report.start_date }} ~ {{ report.end_date }}</span>
+          <h3 class="text-sm font-semibold text-ink">睡眠时长与压力趋势</h3>
+          <span class="text-[11px] text-ink-subtle tabular-nums">{{ report.start_date }} ~ {{ report.end_date }}</span>
         </div>
         <EChartBox :option="sleepStressOption" height="230px" />
       </div>
 
       <!-- 4. ECharts 主观心情与精力曲线 -->
-      <div v-if="report" class="rounded-2xl bg-white p-4 shadow-sm border border-slate-100 space-y-2">
+      <div v-if="report" class="rounded-3xl bg-surface p-5 shadow-soft border border-line space-y-2">
         <div class="flex items-center justify-between">
-          <h3 class="text-sm font-semibold text-slate-900">主观心情与精力波动</h3>
-          <span class="text-[11px] text-slate-400">1～5 分主观校准</span>
+          <h3 class="text-sm font-semibold text-ink">主观心情与精力波动</h3>
+          <span class="text-[11px] text-ink-subtle">1～5 分主观校准</span>
         </div>
         <EChartBox :option="moodEnergyOption" height="210px" />
       </div>
 
       <!-- 5. 活动与情绪关联分析 -->
-      <div v-if="report" class="rounded-2xl bg-white p-4 shadow-sm border border-slate-100 space-y-3">
+      <div v-if="report" class="rounded-3xl bg-surface p-5 shadow-soft border border-line space-y-3.5">
         <div class="flex items-center justify-between">
-          <h3 class="text-sm font-semibold text-slate-900">活动关联分析</h3>
-          <span class="text-[11px] text-slate-400">对比同日心情与整体均值</span>
+          <h3 class="text-sm font-semibold text-ink">活动关联分析</h3>
+          <span class="text-[11px] text-ink-subtle">同日心情 vs 整体均值</span>
         </div>
 
         <div
           v-if="!report.activity_correlations.length"
-          class="rounded-xl bg-slate-50 p-3 text-xs text-slate-500"
+          class="rounded-2xl bg-canvas p-4 text-xs text-ink-muted"
         >
           近 {{ days }} 天暂无活动记录，前往「今日状态」添加运动或学习记录后将自动分析关联。
         </div>
 
         <template v-else>
-          <EChartBox :option="activityCorrelationOption" height="200px" />
-          <div class="space-y-2">
+          <EChartBox :option="activityCorrelationOption" height="190px" />
+          <div class="space-y-2.5">
             <div
               v-for="item in report.activity_correlations"
               :key="item.activity_type"
-              class="rounded-xl bg-slate-50 p-3 border border-slate-100 space-y-1"
+              class="rounded-2xl bg-canvas p-3.5 border border-line/80 space-y-1"
             >
               <div class="flex items-center justify-between text-xs">
-                <span class="font-semibold text-slate-900">
+                <span class="font-semibold text-ink tabular-nums">
                   {{ activityLabel(item.activity_type) }} · {{ item.count }} 次（{{ item.total_minutes }} 分钟）
                 </span>
                 <span
                   v-if="item.mood_delta != null"
-                  class="px-2 py-0.5 rounded-full font-medium"
+                  class="px-2 py-0.5 rounded-full font-medium tabular-nums"
                   :class="
                     item.mood_delta >= 0
-                      ? 'bg-emerald-100 text-emerald-800'
-                      : 'bg-rose-100 text-rose-800'
+                      ? 'bg-brand-50 text-brand-700'
+                      : 'bg-rose-50 text-rose-700'
                   "
                 >
                   心情 {{ item.mood_delta >= 0 ? '+' : '' }}{{ item.mood_delta }}
                 </span>
               </div>
-              <p class="text-xs text-slate-600 leading-relaxed">{{ item.insight }}</p>
+              <p class="text-xs text-ink-muted leading-relaxed">{{ item.insight }}</p>
             </div>
           </div>
         </template>
       </div>
 
       <!-- 6. 关键观察与兴趣排行 -->
-      <div v-if="report" class="rounded-2xl bg-white p-4 shadow-sm border border-slate-100 space-y-3">
-        <h3 class="text-sm font-semibold text-slate-900">阶段小结</h3>
-        <ul class="space-y-1.5 text-xs text-slate-700 list-disc pl-4">
-          <li v-for="(finding, idx) in report.key_findings" :key="idx">
-            {{ finding }}
+      <div v-if="report" class="rounded-3xl bg-surface p-5 shadow-soft border border-line space-y-3.5">
+        <h3 class="text-sm font-semibold text-ink">阶段小结</h3>
+        <ul class="space-y-2 text-xs text-ink-muted">
+          <li v-for="(finding, idx) in report.key_findings" :key="idx" class="flex gap-2 leading-relaxed">
+            <span class="text-brand-600">•</span>
+            <span>{{ finding }}</span>
           </li>
         </ul>
 
-        <div v-if="report.interest_highlights.length" class="pt-2 border-t border-slate-100 space-y-2">
-          <div class="text-xs font-semibold text-slate-800">兴趣亲和度 Top 排行</div>
+        <div v-if="report.interest_highlights.length" class="pt-3 border-t border-line/80 space-y-2">
+          <div class="text-xs font-semibold text-ink">兴趣亲和度排行</div>
           <div
             v-for="interest in report.interest_highlights"
             :key="interest.id"
-            class="flex items-center justify-between text-xs bg-slate-50 rounded-xl px-3 py-2"
+            class="flex items-center justify-between text-xs bg-canvas rounded-2xl px-3.5 py-2.5"
           >
             <div>
-              <span class="font-medium text-slate-900">{{ interest.name }}</span>
-              <span class="text-slate-400 ml-2">体验 {{ interest.try_count }} 次</span>
+              <span class="font-medium text-ink">{{ interest.name }}</span>
+              <span class="text-ink-subtle ml-2 tabular-nums">体验 {{ interest.try_count }} 次</span>
             </div>
-            <span class="font-semibold text-brand-700">
+            <span class="font-semibold text-brand-700 tabular-nums">
               {{ Math.round(interest.affinity_score * 100) }}%
             </span>
           </div>
@@ -232,12 +237,34 @@ const sleepStressOption = computed(() => {
   const labels = series.map((p) => p.date.slice(5))
   return {
     tooltip: { trigger: 'axis' },
-    legend: { data: ['睡眠(小时)', '平均压力'], bottom: 0, textStyle: { fontSize: 11 } },
-    grid: { top: 32, left: 40, right: 40, bottom: 44 },
-    xAxis: { type: 'category', data: labels, axisLabel: { fontSize: 10 } },
+    legend: { data: ['睡眠(小时)', '平均压力'], bottom: 0, textStyle: { fontSize: 11, color: '#5E6863' } },
+    grid: { top: 32, left: 38, right: 38, bottom: 44 },
+    xAxis: {
+      type: 'category',
+      data: labels,
+      axisLine: { lineStyle: { color: '#E8E5DC' } },
+      axisTick: { show: false },
+      axisLabel: { fontSize: 10, color: '#8B9590' }
+    },
     yAxis: [
-      { type: 'value', name: '小时', min: 0, max: 12, axisLabel: { fontSize: 10 } },
-      { type: 'value', name: '压力', min: 0, max: 100, axisLabel: { fontSize: 10 } }
+      {
+        type: 'value',
+        name: '小时',
+        min: 0,
+        max: 12,
+        nameTextStyle: { color: '#8B9590', fontSize: 10 },
+        splitLine: { lineStyle: { color: '#F0EDE5', type: 'dashed' } },
+        axisLabel: { fontSize: 10, color: '#8B9590' }
+      },
+      {
+        type: 'value',
+        name: '压力',
+        min: 0,
+        max: 100,
+        nameTextStyle: { color: '#8B9590', fontSize: 10 },
+        splitLine: { show: false },
+        axisLabel: { fontSize: 10, color: '#8B9590' }
+      }
     ],
     series: [
       {
@@ -245,7 +272,7 @@ const sleepStressOption = computed(() => {
         type: 'bar',
         yAxisIndex: 0,
         barMaxWidth: 18,
-        itemStyle: { color: '#0284c7', borderRadius: [6, 6, 0, 0] },
+        itemStyle: { color: '#156F5A', borderRadius: [6, 6, 0, 0] },
         data: series.map((p) => p.sleep_hours)
       },
       {
@@ -254,7 +281,8 @@ const sleepStressOption = computed(() => {
         yAxisIndex: 1,
         smooth: true,
         connectNulls: true,
-        itemStyle: { color: '#f59e0b' },
+        lineStyle: { width: 2.5, color: '#C97A1A' },
+        itemStyle: { color: '#C97A1A' },
         data: series.map((p) => p.stress_avg)
       }
     ]
@@ -266,17 +294,31 @@ const moodEnergyOption = computed(() => {
   const labels = series.map((p) => p.date.slice(5))
   return {
     tooltip: { trigger: 'axis' },
-    legend: { data: ['心情', '精力'], bottom: 0, textStyle: { fontSize: 11 } },
-    grid: { top: 24, left: 36, right: 16, bottom: 44 },
-    xAxis: { type: 'category', data: labels, axisLabel: { fontSize: 10 } },
-    yAxis: { type: 'value', min: 1, max: 5, interval: 1, axisLabel: { fontSize: 10 } },
+    legend: { data: ['心情', '精力'], bottom: 0, textStyle: { fontSize: 11, color: '#5E6863' } },
+    grid: { top: 24, left: 34, right: 16, bottom: 44 },
+    xAxis: {
+      type: 'category',
+      data: labels,
+      axisLine: { lineStyle: { color: '#E8E5DC' } },
+      axisTick: { show: false },
+      axisLabel: { fontSize: 10, color: '#8B9590' }
+    },
+    yAxis: {
+      type: 'value',
+      min: 1,
+      max: 5,
+      interval: 1,
+      splitLine: { lineStyle: { color: '#F0EDE5', type: 'dashed' } },
+      axisLabel: { fontSize: 10, color: '#8B9590' }
+    },
     series: [
       {
         name: '心情',
         type: 'line',
         smooth: true,
         connectNulls: true,
-        itemStyle: { color: '#10b981' },
+        lineStyle: { width: 2.5, color: '#156F5A' },
+        itemStyle: { color: '#156F5A' },
         data: series.map((p) => p.mood_valence)
       },
       {
@@ -284,7 +326,8 @@ const moodEnergyOption = computed(() => {
         type: 'line',
         smooth: true,
         connectNulls: true,
-        itemStyle: { color: '#6366f1' },
+        lineStyle: { width: 2.5, color: '#C97A1A' },
+        itemStyle: { color: '#C97A1A' },
         data: series.map((p) => p.energy_level)
       }
     ]
@@ -295,19 +338,27 @@ const activityCorrelationOption = computed(() => {
   const corrs = report.value?.activity_correlations || []
   return {
     tooltip: { trigger: 'axis' },
-    grid: { top: 16, left: 48, right: 20, bottom: 26 },
-    xAxis: { type: 'value', name: '分钟', axisLabel: { fontSize: 10 } },
+    grid: { top: 14, left: 54, right: 38, bottom: 24 },
+    xAxis: {
+      type: 'value',
+      name: '分钟',
+      nameTextStyle: { color: '#8B9590', fontSize: 10 },
+      splitLine: { lineStyle: { color: '#F0EDE5', type: 'dashed' } },
+      axisLabel: { fontSize: 10, color: '#8B9590' }
+    },
     yAxis: {
       type: 'category',
       data: corrs.map((c) => activityLabel(c.activity_type)),
-      axisLabel: { fontSize: 11 }
+      axisLine: { lineStyle: { color: '#E8E5DC' } },
+      axisTick: { show: false },
+      axisLabel: { fontSize: 11, color: '#5E6863' }
     },
     series: [
       {
         name: '累计时长',
         type: 'bar',
-        barMaxWidth: 18,
-        itemStyle: { color: '#0ea5e9', borderRadius: [0, 6, 6, 0] },
+        barMaxWidth: 16,
+        itemStyle: { color: '#1C8A70', borderRadius: [0, 6, 6, 0] },
         data: corrs.map((c) => c.total_minutes)
       }
     ]

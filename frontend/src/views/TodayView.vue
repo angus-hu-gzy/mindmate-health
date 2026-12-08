@@ -1,304 +1,425 @@
 <template>
-  <section class="space-y-4">
+  <section class="space-y-5">
     <!-- 未登录引导 -->
     <div
       v-if="!isLoggedIn"
-      class="rounded-2xl bg-white p-5 shadow-sm border border-slate-100 space-y-3"
+      class="rounded-3xl bg-surface p-6 shadow-soft border border-line space-y-5"
     >
-      <h2 class="text-base font-semibold">欢迎使用 MindMate</h2>
-      <p class="text-sm text-slate-600">
-        请先前往「设置与数据」注册或登录账号，然后即可导入 Garmin 数据、加载体验演示数据并记录今日状态。
-      </p>
-      <div class="flex flex-wrap gap-2 pt-1">
+      <div class="space-y-2">
+        <p class="text-xs font-medium tracking-wide text-brand-600 uppercase">MindMate</p>
+        <h2 class="text-2xl font-semibold tracking-tight text-ink leading-snug">
+          看见今日身心状态，<br />找到适合自己的节奏
+        </h2>
+        <p class="text-sm text-ink-muted leading-relaxed">
+          结合 Garmin 穿戴记录与 5 秒主观校准，生成可解释的日常陪伴建议与兴趣探索路径。
+        </p>
+      </div>
+
+      <div class="flex flex-col sm:flex-row gap-2.5 pt-1">
         <button
           @click="quickStartDemo"
           :disabled="startingDemo"
-          class="rounded-xl bg-brand-600 text-white px-4 py-2 text-sm font-medium disabled:opacity-50"
+          class="flex-1 rounded-2xl bg-brand-600 text-white px-5 py-3 text-sm font-medium hover:bg-brand-700 transition disabled:opacity-50"
         >
-          {{ startingDemo ? '正在初始化演示数据...' : '一键体验演示模式' }}
+          {{ startingDemo ? '正在初始化体验数据...' : '一键体验演示模式' }}
         </button>
         <RouterLink
           to="/settings"
-          class="inline-block rounded-xl border border-slate-200 bg-white text-slate-700 px-4 py-2 text-sm font-medium"
+          class="inline-flex items-center justify-center rounded-2xl border border-line bg-canvas text-ink px-5 py-3 text-sm font-medium hover:bg-line/40 transition"
         >
-          前往登录 / 注册
+          登录 / 注册
         </RouterLink>
       </div>
-      <p v-if="errorMsg" class="text-xs text-rose-600">{{ errorMsg }}</p>
+      <p v-if="errorMsg" class="text-xs text-rose-700">{{ errorMsg }}</p>
     </div>
 
     <template v-else>
-      <!-- 1. 完整度与数据来源提示横幅 -->
-      <div class="rounded-2xl bg-white p-4 shadow-sm border border-slate-100 space-y-2">
-        <div class="flex items-center justify-between gap-2">
+      <!-- 1. 今日状态 Hero 焦点区 -->
+      <div class="rounded-3xl bg-surface p-5 shadow-soft border border-line space-y-4">
+        <div class="flex items-start justify-between gap-3">
+          <div>
+            <p class="text-xs font-medium text-ink-subtle">{{ formattedTodayHeader }}</p>
+            <h2 class="text-xl font-semibold tracking-tight text-ink mt-0.5">今日状态概览</h2>
+          </div>
+
           <div class="flex items-center gap-2">
-            <h2 class="text-base font-semibold">今日身心状态</h2>
             <span
               v-if="statusData?.latest_metric?.is_demo"
-              class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-amber-100 text-amber-800"
+              class="px-2.5 py-1 rounded-full text-[11px] font-medium bg-warm-100 text-warm-700"
             >
               演示数据
             </span>
             <span
               v-else-if="statusData?.latest_metric"
-              class="px-2 py-0.5 rounded-full text-[11px] font-medium bg-emerald-50 text-emerald-700"
+              class="px-2.5 py-1 rounded-full text-[11px] font-medium bg-brand-50 text-brand-700"
             >
               {{ sourceLabel(statusData.latest_metric.source) }}
             </span>
+            <button
+              @click="loadTodayStatus"
+              title="刷新数据"
+              class="w-8 h-8 rounded-full border border-line bg-canvas/70 text-ink-muted hover:text-ink flex items-center justify-center transition"
+            >
+              <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M21 12a9 9 0 1 1-2.64-6.36" />
+                <path d="M21 3v6h-6" />
+              </svg>
+            </button>
           </div>
-          <button
-            @click="loadTodayStatus"
-            class="text-xs text-brand-700 hover:underline"
-          >
-            刷新
-          </button>
         </div>
 
-        <p v-if="statusData?.completeness" class="text-xs text-slate-600 leading-relaxed">
-          {{ statusData.completeness.message }}
-        </p>
+        <!-- 环形能量焦点 + 核心摘要 -->
+        <div class="flex items-center gap-5 pt-1">
+          <div class="relative w-[108px] h-[108px] shrink-0">
+            <svg class="w-full h-full -rotate-90" viewBox="0 0 100 100">
+              <circle
+                cx="50"
+                cy="50"
+                r="42"
+                fill="none"
+                stroke="#EAE7DF"
+                stroke-width="8"
+              />
+              <circle
+                cx="50"
+                cy="50"
+                r="42"
+                fill="none"
+                stroke="#156F5A"
+                stroke-width="8"
+                stroke-linecap="round"
+                :stroke-dasharray="RING_CIRCUMFERENCE"
+                :stroke-dashoffset="batteryRingOffset"
+                class="transition-all duration-500"
+              />
+            </svg>
+            <div class="absolute inset-0 flex flex-col items-center justify-center">
+              <span class="text-2xl font-semibold tracking-tight text-ink tabular-nums">
+                {{ batteryCurrent ?? '—' }}
+              </span>
+              <span class="text-[10px] text-ink-subtle mt-0.5">身体电量</span>
+            </div>
+          </div>
 
-        <div
-          v-if="statusData?.latest_metric"
-          class="text-[11px] text-slate-400 flex flex-wrap gap-x-3 gap-y-1"
-        >
-          <span>日期：{{ statusData.latest_metric.metric_date }}</span>
-          <span>测量：{{ formatTime(statusData.latest_metric.measured_at) }}</span>
-          <span>同步：{{ formatTime(statusData.latest_metric.synced_at) }}</span>
+          <div class="flex-1 space-y-2.5 min-w-0">
+            <div class="flex items-baseline justify-between border-b border-line/70 pb-2">
+              <span class="text-xs text-ink-muted">昨夜睡眠</span>
+              <span class="text-sm font-semibold text-ink tabular-nums">
+                {{ formatSleep(statusData?.latest_metric?.sleep_minutes) }}
+                <span v-if="statusData?.latest_metric?.sleep_score != null" class="text-xs font-normal text-ink-subtle ml-1">
+                  {{ statusData.latest_metric.sleep_score }}分
+                </span>
+              </span>
+            </div>
+            <div class="flex items-baseline justify-between border-b border-line/70 pb-2">
+              <span class="text-xs text-ink-muted">电量区间</span>
+              <span class="text-sm font-medium text-ink tabular-nums">
+                {{ valueOrMissing(statusData?.latest_metric?.body_battery_low) }} –
+                {{ valueOrMissing(statusData?.latest_metric?.body_battery_high) }}
+              </span>
+            </div>
+            <div class="flex items-baseline justify-between">
+              <span class="text-xs text-ink-muted">个人基线</span>
+              <span
+                class="text-xs font-medium"
+                :class="statusData?.baseline_7d ? 'text-brand-700' : 'text-ink-subtle'"
+              >
+                {{ statusData?.baseline_7d ? `已就绪 (${statusData.baseline_7d.sample_days}天)` : '真实样本积累中' }}
+              </span>
+            </div>
+          </div>
         </div>
 
+        <!-- 缺失字段直接可见提示 + 可展开完整溯源 -->
         <div
           v-if="statusData?.latest_metric?.missing_fields?.length"
-          class="rounded-xl bg-slate-50 px-3 py-2 text-xs text-slate-500"
+          class="rounded-2xl bg-warm-50 border border-warm-100 px-3.5 py-2 text-xs text-warm-700"
         >
-          缺失字段（未伪造填充）：{{ statusData.latest_metric.missing_fields.join('、') }}
-        </div>
-      </div>
-
-      <!-- 2. 核心穿戴四宫格 -->
-      <div class="grid grid-cols-2 gap-3">
-        <div class="rounded-2xl bg-white p-3.5 shadow-sm border border-slate-100">
-          <div class="text-xs text-slate-500">睡眠时长 / 评分</div>
-          <div class="mt-1 text-lg font-semibold text-slate-900">
-            {{ formatSleep(statusData?.latest_metric?.sleep_minutes) }}
-          </div>
-          <div class="text-xs text-slate-500 mt-0.5">
-            评分：{{ valueOrMissing(statusData?.latest_metric?.sleep_score, '分') }}
-          </div>
+          未采集字段（未伪造填充）：{{ statusData.latest_metric.missing_fields.join('、') }}
         </div>
 
-        <div class="rounded-2xl bg-white p-3.5 shadow-sm border border-slate-100">
-          <div class="text-xs text-slate-500">Body Battery</div>
-          <div class="mt-1 text-lg font-semibold text-slate-900">
-            {{ valueOrMissing(statusData?.latest_metric?.body_battery_current, '') }}
-          </div>
-          <div class="text-xs text-slate-500 mt-0.5">
-            高/低：{{ valueOrMissing(statusData?.latest_metric?.body_battery_high, '') }} /
-            {{ valueOrMissing(statusData?.latest_metric?.body_battery_low, '') }}
-          </div>
-        </div>
+        <div class="pt-1 border-t border-line/70">
+          <button
+            @click="showProvenance = !showProvenance"
+            class="w-full flex items-center justify-between text-xs text-ink-muted hover:text-ink transition"
+          >
+            <span class="truncate pr-2">
+              {{ statusData?.completeness?.message || '查看数据来源与完整度说明' }}
+            </span>
+            <span class="shrink-0 text-[11px] text-ink-subtle">
+              {{ showProvenance ? '收起' : '溯源' }}
+            </span>
+          </button>
 
-        <div class="rounded-2xl bg-white p-3.5 shadow-sm border border-slate-100">
-          <div class="text-xs text-slate-500">静息心率</div>
-          <div class="mt-1 text-lg font-semibold text-slate-900">
-            {{ valueOrMissing(statusData?.latest_metric?.resting_hr, ' bpm') }}
-          </div>
-          <div class="text-xs text-slate-500 mt-0.5">
-            平均压力：{{ valueOrMissing(statusData?.latest_metric?.stress_avg, '') }}
-          </div>
-        </div>
-
-        <div class="rounded-2xl bg-white p-3.5 shadow-sm border border-slate-100">
-          <div class="text-xs text-slate-500">今日步数</div>
-          <div class="mt-1 text-lg font-semibold text-slate-900">
-            {{ valueOrMissing(statusData?.latest_metric?.steps, ' 步') }}
-          </div>
-          <div class="text-xs text-slate-500 mt-0.5">
-            真实基线：{{ statusData?.baseline_7d ? '已就绪' : '样本不足' }}
+          <div
+            v-if="showProvenance && statusData?.latest_metric"
+            class="mt-2.5 pt-2.5 border-t border-line/60 grid grid-cols-3 gap-2 text-[11px] text-ink-subtle tabular-nums"
+          >
+            <div>
+              <div class="text-ink-muted">记录日期</div>
+              <div class="mt-0.5 text-ink">{{ statusData.latest_metric.metric_date }}</div>
+            </div>
+            <div>
+              <div class="text-ink-muted">测量时间</div>
+              <div class="mt-0.5 text-ink">{{ formatTime(statusData.latest_metric.measured_at) }}</div>
+            </div>
+            <div>
+              <div class="text-ink-muted">同步时间</div>
+              <div class="mt-0.5 text-ink">{{ formatTime(statusData.latest_metric.synced_at) }}</div>
+            </div>
           </div>
         </div>
       </div>
 
-      <!-- 3. 7 日真实个人基线（仅在样本足够时显示） -->
+      <!-- 2. 生理指标轻量 3 列条 -->
+      <div class="grid grid-cols-3 gap-2.5">
+        <div class="rounded-2xl bg-surface p-3.5 shadow-soft border border-line">
+          <div class="text-[11px] text-ink-muted">静息心率</div>
+          <div class="mt-1.5 text-lg font-semibold text-ink tabular-nums">
+            {{ statusData?.latest_metric?.resting_hr ?? '—' }}
+            <span class="text-[11px] font-normal text-ink-subtle">bpm</span>
+          </div>
+        </div>
+
+        <div class="rounded-2xl bg-surface p-3.5 shadow-soft border border-line">
+          <div class="text-[11px] text-ink-muted">平均压力</div>
+          <div class="mt-1.5 text-lg font-semibold text-ink tabular-nums">
+            {{ statusData?.latest_metric?.stress_avg ?? '—' }}
+            <span class="text-[11px] font-normal text-ink-subtle">/100</span>
+          </div>
+        </div>
+
+        <div class="rounded-2xl bg-surface p-3.5 shadow-soft border border-line">
+          <div class="text-[11px] text-ink-muted">今日步数</div>
+          <div class="mt-1.5 text-lg font-semibold text-ink tabular-nums">
+            {{ formatSteps(statusData?.latest_metric?.steps) }}
+          </div>
+        </div>
+      </div>
+
+      <!-- 3. 7 日真实个人基线（仅样本足够时展示） -->
       <div
         v-if="statusData?.baseline_7d"
-        class="rounded-2xl bg-emerald-50/70 p-4 border border-emerald-100 space-y-1.5"
+        class="rounded-2xl bg-brand-50/90 px-4 py-3.5 border border-brand-200/70 space-y-1.5"
       >
-        <div class="text-xs font-semibold text-emerald-900">
-          近 7 日个人基线（基于 {{ statusData.baseline_7d.sample_days }} 天真实穿戴数据）
+        <div class="text-xs font-semibold text-brand-700">
+          近 7 日个人基线 · {{ statusData.baseline_7d.sample_days }} 天真实穿戴样本
         </div>
-        <div class="grid grid-cols-3 gap-2 text-xs text-emerald-800">
-          <div>睡眠均值：{{ formatSleep(statusData.baseline_7d.avg_sleep_minutes) }}</div>
-          <div>静息心率：{{ valueOrMissing(statusData.baseline_7d.avg_resting_hr, ' bpm') }}</div>
-          <div>日均步数：{{ valueOrMissing(statusData.baseline_7d.avg_steps, '') }}</div>
+        <div class="grid grid-cols-3 gap-2 text-xs text-brand-700/90 tabular-nums">
+          <div>睡眠 {{ formatSleep(statusData.baseline_7d.avg_sleep_minutes) }}</div>
+          <div>心率 {{ valueOrMissing(statusData.baseline_7d.avg_resting_hr, ' bpm') }}</div>
+          <div>步数 {{ formatSteps(statusData.baseline_7d.avg_steps) }}</div>
         </div>
       </div>
 
-      <!-- 4. 日内采样趋势图 -->
+      <!-- 4. 日内能量变化曲线 -->
       <div
         v-if="statusData?.recent_samples?.length"
-        class="rounded-2xl bg-white p-4 shadow-sm border border-slate-100 space-y-2"
+        class="rounded-3xl bg-surface p-4 shadow-soft border border-line space-y-2"
       >
-        <div class="flex items-center justify-between">
-          <h3 class="text-sm font-semibold">日内能量采样趋势</h3>
+        <div class="flex items-center justify-between px-1">
+          <h3 class="text-sm font-semibold text-ink">日内能量曲线</h3>
           <span
             v-if="statusData.recent_samples.some((s) => s.is_demo)"
-            class="text-[11px] px-2 py-0.5 rounded-full bg-amber-100 text-amber-800"
+            class="text-[11px] text-warm-700"
           >
             含演示采样
           </span>
         </div>
-        <EChartBox :option="sampleChartOption" height="190px" />
+        <EChartBox :option="sampleChartOption" height="175px" />
       </div>
 
-      <!-- 5. 主观情绪与精力校准 -->
-      <div class="rounded-2xl bg-white p-4 shadow-sm border border-slate-100 space-y-3">
-        <div>
-          <h3 class="text-sm font-semibold">主观状态校准（你的真实感受优先）</h3>
-          <p class="text-xs text-slate-500 mt-0.5">
-            生理指标不等同于情绪，用 5 秒记录精力与心情来校准状态判断。
-          </p>
+      <!-- 5. 主观状态校准（拇指点按刻度条，告别原生下拉框） -->
+      <div class="rounded-3xl bg-surface p-5 shadow-soft border border-line space-y-4">
+        <div class="flex items-baseline justify-between">
+          <div>
+            <h3 class="text-sm font-semibold text-ink">此刻主观校准</h3>
+            <p class="text-xs text-ink-muted mt-0.5">生理指标不等同于情绪，点选你此刻的真实感受</p>
+          </div>
         </div>
 
-        <div class="grid grid-cols-3 gap-2 text-xs">
-          <label class="space-y-1">
-            <span class="text-slate-600">精力 (1-5)</span>
-            <select v-model.number="checkinForm.energy_level" class="w-full rounded-xl border border-slate-200 px-2 py-2 bg-white">
-              <option v-for="n in 5" :key="n" :value="n">{{ n }}</option>
-            </select>
-          </label>
-          <label class="space-y-1">
-            <span class="text-slate-600">心情 (1-5)</span>
-            <select v-model.number="checkinForm.mood_valence" class="w-full rounded-xl border border-slate-200 px-2 py-2 bg-white">
-              <option v-for="n in 5" :key="n" :value="n">{{ n }}</option>
-            </select>
-          </label>
-          <label class="space-y-1">
-            <span class="text-slate-600">紧绷感 (1-5)</span>
-            <select v-model.number="checkinForm.stress_feeling" class="w-full rounded-xl border border-slate-200 px-2 py-2 bg-white">
-              <option v-for="n in 5" :key="n" :value="n">{{ n }}</option>
-            </select>
-          </label>
+        <div class="space-y-3">
+          <div
+            v-for="dim in checkinDimensions"
+            :key="dim.key"
+            class="flex items-center justify-between gap-3"
+          >
+            <div class="w-16 shrink-0">
+              <span class="text-xs font-medium text-ink">{{ dim.label }}</span>
+              <span class="block text-[10px] text-ink-subtle">{{ dim.scaleLabels[checkinForm[dim.key] - 1] }}</span>
+            </div>
+            <div class="flex-1 grid grid-cols-5 gap-1.5">
+              <button
+                v-for="n in 5"
+                :key="n"
+                type="button"
+                @click="checkinForm[dim.key] = n"
+                class="h-9 rounded-xl text-xs font-medium tabular-nums transition"
+                :class="
+                  checkinForm[dim.key] === n
+                    ? 'bg-brand-600 text-white shadow-soft'
+                    : 'bg-canvas text-ink-muted hover:bg-line/60'
+                "
+              >
+                {{ n }}
+              </button>
+            </div>
+          </div>
         </div>
 
-        <div class="flex flex-wrap gap-1.5">
+        <div class="flex flex-wrap gap-1.5 pt-0.5">
           <button
             v-for="tag in quickTags"
             :key="tag"
             type="button"
             @click="toggleTag(tag)"
-            class="px-2.5 py-1 rounded-full text-xs border transition"
+            class="px-3 py-1.5 rounded-full text-xs transition"
             :class="
               checkinForm.mood_tags.includes(tag)
-                ? 'bg-brand-600 text-white border-brand-600'
-                : 'bg-slate-50 text-slate-600 border-slate-200'
+                ? 'bg-ink text-white font-medium'
+                : 'bg-canvas text-ink-muted hover:text-ink'
             "
           >
             {{ tag }}
           </button>
         </div>
 
-        <input
-          v-model="checkinForm.note"
-          type="text"
-          placeholder="一句话记录当下的感受或触发原因（可选）"
-          class="w-full rounded-xl border border-slate-200 px-3 py-2"
-        />
+        <div class="flex gap-2">
+          <input
+            v-model="checkinForm.note"
+            type="text"
+            placeholder="可选：记一句当下感受或原因"
+            class="flex-1 rounded-2xl border border-line bg-canvas/60 px-3.5 py-2.5 text-sm text-ink placeholder:text-ink-subtle focus:outline-none focus:border-brand-500 focus:bg-surface transition"
+          />
+          <button
+            @click="submitCheckin"
+            :disabled="submittingCheckin"
+            class="shrink-0 rounded-2xl bg-brand-600 text-white px-4 py-2.5 text-sm font-medium hover:bg-brand-700 transition disabled:opacity-60"
+          >
+            {{ submittingCheckin ? '保存中' : '记录' }}
+          </button>
+        </div>
 
-        <button
-          @click="submitCheckin"
-          :disabled="submittingCheckin"
-          class="w-full rounded-xl bg-brand-600 text-white py-2.5 text-sm font-medium disabled:opacity-60"
+        <!-- 近期主观记录 -->
+        <div
+          v-if="statusData?.mood_checkins?.length"
+          class="pt-3 border-t border-line/70 space-y-2.5"
         >
-          {{ submittingCheckin ? '保存中...' : '保存主观校准' }}
-        </button>
-
-        <div v-if="statusData?.mood_checkins?.length" class="pt-2 border-t border-slate-100 space-y-2">
-          <div class="text-xs font-medium text-slate-500">近期感受记录</div>
+          <div class="text-[11px] font-medium text-ink-subtle">近期感受</div>
           <div
             v-for="c in statusData.mood_checkins"
             :key="c.id"
-            class="rounded-xl bg-slate-50 p-2.5 text-xs space-y-1"
+            class="flex items-start justify-between gap-3 text-xs py-1.5 border-b border-line/40 last:border-b-0"
           >
-            <div class="flex items-center justify-between text-slate-600">
-              <span>精力 {{ c.energy_level }}/5 · 心情 {{ c.mood_valence }}/5 · 紧绷 {{ c.stress_feeling ?? '-' }}/5</span>
-              <span v-if="c.is_demo" class="text-amber-700 font-medium">演示</span>
-              <span v-else class="text-slate-400">{{ formatTime(c.checked_at) }}</span>
-            </div>
-            <div v-if="c.mood_tags?.length" class="flex flex-wrap gap-1">
-              <span
-                v-for="t in c.mood_tags"
-                :key="t"
-                class="px-1.5 py-0.5 rounded bg-white border border-slate-200 text-slate-600"
-              >
-                {{ t }}
-              </span>
-            </div>
-            <p v-if="c.note" class="text-slate-700">{{ c.note }}</p>
-          </div>
-        </div>
-      </div>
-
-      <!-- 6. 活动时间线与手动补充 -->
-      <div class="rounded-2xl bg-white p-4 shadow-sm border border-slate-100 space-y-3">
-        <h3 class="text-sm font-semibold">活动时间线（穿戴 + 手动补充）</h3>
-
-        <div class="grid grid-cols-2 gap-2">
-          <select v-model="activityForm.activity_type" class="rounded-xl border border-slate-200 px-3 py-2 bg-white">
-            <option value="study">自习 / 课程</option>
-            <option value="walking">散步</option>
-            <option value="running">跑步 / 运动</option>
-            <option value="music">音乐 / 创作</option>
-            <option value="social">社交交流</option>
-            <option value="rest">休息 / 小睡</option>
-          </select>
-          <input
-            v-model.number="activityForm.duration_minutes"
-            type="number"
-            min="1"
-            max="720"
-            placeholder="时长（分钟）"
-            class="rounded-xl border border-slate-200 px-3 py-2"
-          />
-        </div>
-        <input
-          v-model="activityForm.title"
-          type="text"
-          placeholder="活动名称，如：图书馆高数复习 / 操场慢走"
-          class="w-full rounded-xl border border-slate-200 px-3 py-2"
-        />
-        <button
-          @click="submitActivity"
-          :disabled="submittingActivity || !activityForm.title.trim()"
-          class="w-full rounded-xl bg-slate-900 text-white py-2.5 text-sm font-medium disabled:opacity-50"
-        >
-          {{ submittingActivity ? '记录中...' : '补充一条活动' }}
-        </button>
-
-        <div v-if="statusData?.timeline_activities?.length" class="pt-2 border-t border-slate-100 space-y-2">
-          <div
-            v-for="act in statusData.timeline_activities"
-            :key="act.id"
-            class="flex items-center justify-between rounded-xl bg-slate-50 px-3 py-2 text-xs"
-          >
-            <div>
-              <div class="font-medium text-slate-800">{{ act.title }}</div>
-              <div class="text-slate-500">
-                {{ act.activity_type }} · {{ act.duration_minutes ?? '-' }} 分钟 · {{ formatTime(act.started_at) }}
+            <div class="space-y-1 min-w-0">
+              <div class="text-ink tabular-nums">
+                精力 {{ c.energy_level }} · 心情 {{ c.mood_valence }} · 紧绷 {{ c.stress_feeling ?? '—' }}
+              </div>
+              <div v-if="c.mood_tags?.length || c.note" class="flex flex-wrap items-center gap-1.5 text-[11px] text-ink-muted">
+                <span
+                  v-for="t in c.mood_tags"
+                  :key="t"
+                  class="px-2 py-0.5 rounded-full bg-canvas text-ink-muted"
+                >
+                  {{ t }}
+                </span>
+                <span v-if="c.note" class="truncate">{{ c.note }}</span>
               </div>
             </div>
-            <span
-              class="px-2 py-0.5 rounded-full text-[11px]"
-              :class="act.is_demo ? 'bg-amber-100 text-amber-800' : 'bg-white border border-slate-200 text-slate-600'"
-            >
-              {{ act.is_demo ? '演示' : sourceLabel(act.source) }}
+            <span class="text-[11px] shrink-0" :class="c.is_demo ? 'text-warm-700' : 'text-ink-subtle'">
+              {{ c.is_demo ? '演示' : formatTime(c.checked_at) }}
             </span>
           </div>
         </div>
       </div>
 
-      <p v-if="feedbackMsg" class="text-xs text-brand-700 text-center">{{ feedbackMsg }}</p>
-      <p v-if="errorMsg" class="text-xs text-rose-600 text-center">{{ errorMsg }}</p>
+      <!-- 6. 活动时间线优先展示，录入按需展开 -->
+      <div class="rounded-3xl bg-surface p-5 shadow-soft border border-line space-y-4">
+        <div class="flex items-center justify-between">
+          <h3 class="text-sm font-semibold text-ink">今日活动时间线</h3>
+          <button
+            @click="showActivityForm = !showActivityForm"
+            class="text-xs font-medium px-3 py-1.5 rounded-full transition"
+            :class="
+              showActivityForm
+                ? 'bg-canvas text-ink-muted'
+                : 'bg-brand-50 text-brand-700 hover:bg-brand-100'
+            "
+          >
+            {{ showActivityForm ? '收起' : '+ 补充活动' }}
+          </button>
+        </div>
+
+        <!-- 按需展开的新增表单 -->
+        <div
+          v-if="showActivityForm"
+          class="rounded-2xl bg-canvas p-3.5 space-y-2.5 border border-line/80"
+        >
+          <div class="grid grid-cols-2 gap-2">
+            <select
+              v-model="activityForm.activity_type"
+              class="rounded-xl border border-line px-3 py-2 bg-surface text-sm text-ink"
+            >
+              <option value="study">自习 / 课程</option>
+              <option value="walking">散步</option>
+              <option value="running">跑步 / 运动</option>
+              <option value="music">音乐 / 创作</option>
+              <option value="social">社交交流</option>
+              <option value="rest">休息 / 小睡</option>
+            </select>
+            <input
+              v-model.number="activityForm.duration_minutes"
+              type="number"
+              min="1"
+              max="720"
+              placeholder="时长（分钟）"
+              class="rounded-xl border border-line px-3 py-2 bg-surface text-sm text-ink"
+            />
+          </div>
+          <input
+            v-model="activityForm.title"
+            type="text"
+            placeholder="如：图书馆高数复习 / 操场慢走"
+            class="w-full rounded-xl border border-line px-3 py-2 bg-surface text-sm text-ink"
+          />
+          <button
+            @click="submitActivity"
+            :disabled="submittingActivity || !activityForm.title.trim()"
+            class="w-full rounded-xl bg-ink text-white py-2.5 text-sm font-medium disabled:opacity-50"
+          >
+            {{ submittingActivity ? '记录中...' : '添加到时间线' }}
+          </button>
+        </div>
+
+        <!-- 时间线列表 -->
+        <div v-if="statusData?.timeline_activities?.length" class="relative pl-4 space-y-3.5 before:content-[''] before:absolute before:left-[5px] before:top-2 before:bottom-2 before:w-px before:bg-line">
+          <div
+            v-for="act in statusData.timeline_activities"
+            :key="act.id"
+            class="relative flex items-start justify-between gap-3"
+          >
+            <span class="absolute -left-4 top-1.5 w-2.5 h-2.5 rounded-full bg-brand-500 ring-4 ring-surface"></span>
+            <div class="min-w-0">
+              <div class="text-sm font-medium text-ink truncate">{{ act.title }}</div>
+              <div class="text-xs text-ink-muted mt-0.5 tabular-nums">
+                {{ activityTypeLabel(act.activity_type) }} · {{ act.duration_minutes ?? '—' }} 分钟 · {{ formatTime(act.started_at) }}
+              </div>
+            </div>
+            <span
+              class="shrink-0 text-[11px] px-2 py-0.5 rounded-full"
+              :class="act.is_demo ? 'bg-warm-100 text-warm-700' : 'bg-canvas text-ink-muted'"
+            >
+              {{ act.is_demo ? '演示' : sourceLabel(act.source) }}
+            </span>
+          </div>
+        </div>
+        <p v-else class="text-xs text-ink-subtle py-2">
+          今天还没有活动记录，点击右上角「+ 补充活动」即可记下学习、运动或休息片段。
+        </p>
+      </div>
+
+      <p v-if="feedbackMsg" class="text-xs text-brand-700 text-center font-medium">{{ feedbackMsg }}</p>
+      <p v-if="errorMsg" class="text-xs text-rose-700 text-center">{{ errorMsg }}</p>
     </template>
   </section>
 </template>
@@ -308,6 +429,8 @@ import { computed, onMounted, reactive, ref } from 'vue'
 import { apiRequest, getAuthToken, setAuthToken } from '../api/client'
 import EChartBox from '../components/EChartBox.vue'
 
+const RING_CIRCUMFERENCE = 2 * Math.PI * 42
+
 const isLoggedIn = ref(Boolean(getAuthToken()))
 const statusData = ref(null)
 const feedbackMsg = ref('')
@@ -315,6 +438,44 @@ const errorMsg = ref('')
 const startingDemo = ref(false)
 const submittingCheckin = ref(false)
 const submittingActivity = ref(false)
+const showProvenance = ref(false)
+const showActivityForm = ref(false)
+
+const checkinDimensions = [
+  { key: 'energy_level', label: '精力', scaleLabels: ['耗尽', '偏低', '一般', '不错', '充沛'] },
+  { key: 'mood_valence', label: '心情', scaleLabels: ['低落', '偏闷', '平稳', '愉悦', '明亮'] },
+  { key: 'stress_feeling', label: '紧绷', scaleLabels: ['松弛', '轻松', '微紧', '偏紧', '高压'] }
+]
+
+const quickTags = ['轻松', '专注', '用脑疲劳', '困倦', '紧绷', '有成就感']
+
+const checkinForm = reactive({
+  energy_level: 3,
+  mood_valence: 3,
+  stress_feeling: 3,
+  mood_tags: [],
+  note: ''
+})
+
+const activityForm = reactive({
+  activity_type: 'study',
+  title: '',
+  duration_minutes: 45
+})
+
+const formattedTodayHeader = computed(() => {
+  const now = new Date()
+  return now.toLocaleDateString('zh-CN', { month: 'long', day: 'numeric', weekday: 'long' })
+})
+
+const batteryCurrent = computed(() => statusData.value?.latest_metric?.body_battery_current ?? null)
+
+const batteryRingOffset = computed(() => {
+  const val = batteryCurrent.value
+  if (val === null || val === undefined) return RING_CIRCUMFERENCE
+  const clamped = Math.max(0, Math.min(100, Number(val)))
+  return RING_CIRCUMFERENCE * (1 - clamped / 100)
+})
 
 async function quickStartDemo() {
   startingDemo.value = true
@@ -359,22 +520,6 @@ async function quickStartDemo() {
   }
 }
 
-const quickTags = ['轻松', '专注', '用脑疲劳', '困倦', '紧绷', '有成就感']
-
-const checkinForm = reactive({
-  energy_level: 3,
-  mood_valence: 3,
-  stress_feeling: 3,
-  mood_tags: [],
-  note: ''
-})
-
-const activityForm = reactive({
-  activity_type: 'study',
-  title: '',
-  duration_minutes: 45
-})
-
 function toggleTag(tag) {
   const idx = checkinForm.mood_tags.indexOf(tag)
   if (idx >= 0) {
@@ -394,16 +539,33 @@ function sourceLabel(src) {
   return map[src] || src
 }
 
+function activityTypeLabel(type) {
+  const map = {
+    study: '自习 / 课程',
+    walking: '散步',
+    running: '跑步 / 运动',
+    music: '音乐 / 创作',
+    social: '社交交流',
+    rest: '休息 / 小睡'
+  }
+  return map[type] || type
+}
+
 function valueOrMissing(val, unit = '') {
-  if (val === null || val === undefined) return '未采集'
+  if (val === null || val === undefined) return '—'
   return `${val}${unit}`
 }
 
 function formatSleep(mins) {
-  if (mins === null || mins === undefined) return '未采集'
+  if (mins === null || mins === undefined) return '—'
   const h = Math.floor(mins / 60)
-  const m = Math.round(mins % 60)
+  const m = String(Math.round(mins % 60)).padStart(2, '0')
   return `${h}h ${m}m`
+}
+
+function formatSteps(steps) {
+  if (steps === null || steps === undefined) return '—'
+  return Number(steps).toLocaleString('zh-CN')
 }
 
 function formatTime(isoStr) {
@@ -416,24 +578,43 @@ const sampleChartOption = computed(() => {
   const samples = statusData.value?.recent_samples || []
   return {
     tooltip: { trigger: 'axis' },
-    grid: { left: 32, right: 16, top: 18, bottom: 26 },
+    grid: { left: 30, right: 14, top: 14, bottom: 24 },
     xAxis: {
       type: 'category',
+      boundaryGap: false,
       data: samples.map((s) => formatTime(s.sample_time)),
-      axisLabel: { fontSize: 10, color: '#64748b' }
+      axisLine: { lineStyle: { color: '#E8E5DC' } },
+      axisTick: { show: false },
+      axisLabel: { fontSize: 10, color: '#8B9590' }
     },
     yAxis: {
       type: 'value',
-      axisLabel: { fontSize: 10, color: '#64748b' }
+      splitLine: { lineStyle: { color: '#F0EDE5', type: 'dashed' } },
+      axisLabel: { fontSize: 10, color: '#8B9590' }
     },
     series: [
       {
-        name: 'Body Battery',
+        name: '身体电量',
         type: 'line',
         smooth: true,
+        symbol: 'circle',
+        symbolSize: 6,
+        lineStyle: { width: 2.5, color: '#156F5A' },
+        itemStyle: { color: '#156F5A', borderColor: '#FFFFFF', borderWidth: 2 },
         data: samples.map((s) => s.value_num),
-        itemStyle: { color: '#109d7c' },
-        areaStyle: { color: 'rgba(16, 157, 124, 0.14)' }
+        areaStyle: {
+          color: {
+            type: 'linear',
+            x: 0,
+            y: 0,
+            x2: 0,
+            y2: 1,
+            colorStops: [
+              { offset: 0, color: 'rgba(21, 111, 90, 0.22)' },
+              { offset: 1, color: 'rgba(21, 111, 90, 0.01)' }
+            ]
+          }
+        }
       }
     ]
   }
@@ -498,6 +679,7 @@ async function submitActivity() {
       })
     })
     activityForm.title = ''
+    showActivityForm.value = false
     feedbackMsg.value = '活动已记录到今日时间线'
     await loadTodayStatus()
   } catch (e) {
