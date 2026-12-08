@@ -423,7 +423,7 @@
 
 <script setup>
 import { onBeforeUnmount, onMounted, reactive, ref } from 'vue'
-import { apiRequest, getAuthToken } from '../api/client'
+import { apiFetchBlob, apiRequest, getAuthToken } from '../api/client'
 
 const isLoggedIn = ref(Boolean(getAuthToken()))
 const activeTab = ref('chat')
@@ -442,7 +442,9 @@ const chatMessages = ref([])
 const sendingChat = ref(false)
 const earphoneMode = ref(false)
 const speaking = ref(false)
-const canSpeak = typeof window !== 'undefined' && 'speechSynthesis' in window
+const canSpeak = true
+let activeAudio = null
+let activeAudioUrl = ''
 
 const starterPrompts = [
   '最近复习好累，有点没动力',
@@ -457,24 +459,42 @@ const recoveryOptions = [
   { value: 'worse', label: '不太合适' }
 ]
 
-function speakText(text) {
-  if (!canSpeak) return
-  if (speaking.value) {
+function stopAudio() {
+  if (activeAudio) {
+    activeAudio.pause()
+    activeAudio = null
+  }
+  if (activeAudioUrl) {
+    URL.revokeObjectURL(activeAudioUrl)
+    activeAudioUrl = ''
+  }
+  if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
     window.speechSynthesis.cancel()
-    speaking.value = false
+  }
+  speaking.value = false
+}
+
+async function speakText(text) {
+  if (speaking.value) {
+    stopAudio()
     return
   }
-  const utter = new SpeechSynthesisUtterance(text)
-  utter.lang = 'zh-CN'
-  utter.rate = 1.0
-  utter.onend = () => {
-    speaking.value = false
-  }
-  utter.onerror = () => {
-    speaking.value = false
-  }
+  error.value = ''
   speaking.value = true
-  window.speechSynthesis.speak(utter)
+  try {
+    const blob = await apiFetchBlob('/companion/tts', {
+      method: 'POST',
+      body: JSON.stringify({ text })
+    })
+    activeAudioUrl = URL.createObjectURL(blob)
+    activeAudio = new Audio(activeAudioUrl)
+    activeAudio.onended = () => stopAudio()
+    activeAudio.onerror = () => stopAudio()
+    await activeAudio.play()
+  } catch (err) {
+    stopAudio()
+    error.value = err.message || '语音播放失败，请检查系统音量'
+  }
 }
 
 async function sendChat(presetText) {
@@ -507,6 +527,9 @@ async function sendChat(presetText) {
       evidence_used: res.evidence_used,
       device_mode: res.device_mode
     })
+    if (earphoneMode.value) {
+      speakText(res.reply)
+    }
   } catch (e) {
     error.value = e.message
   } finally {
@@ -624,7 +647,7 @@ async function submitFeedback(item) {
 }
 
 onBeforeUnmount(() => {
-  if (canSpeak) window.speechSynthesis.cancel()
+  stopAudio()
 })
 
 onMounted(loadRecommendations)

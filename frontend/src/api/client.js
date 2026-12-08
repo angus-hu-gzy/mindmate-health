@@ -56,3 +56,20 @@ export async function apiRequest(path, options = {}) {
   if (response.status === 204) return null
   return response.json()
 }
+
+export async function apiFetchBlob(path, options = {}) {
+  const token = getAuthToken()
+  const headers = {
+    'Content-Type': 'application/json',
+    ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    ...(options.headers || {})
+  }
+  const response = await fetch(`${API_BASE_URL}${path}`, {
+    ...options,
+    headers
+  })
+  if (!response.ok) {
+    throw new Error(`语音合成失败 (${response.status})`)
+  }
+  return response.blob()
+}

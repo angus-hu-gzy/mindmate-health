@@ -145,7 +145,7 @@
 
 <script setup>
 import { computed, ref, watch } from 'vue'
-import { apiRequest, getAuthToken } from '../api/client'
+import { apiFetchBlob, apiRequest, getAuthToken } from '../api/client'
 
 const props = defineProps({
   open: { type: Boolean, default: false }
@@ -159,7 +159,9 @@ const statusData = ref(null)
 const busy = ref(false)
 const watchToast = ref('')
 const briefReply = ref('')
-const canSpeak = typeof window !== 'undefined' && 'speechSynthesis' in window
+const canSpeak = true
+let watchAudio = null
+let watchAudioUrl = ''
 
 const isLoggedIn = computed(() => Boolean(getAuthToken()))
 const watchTime = computed(() =>
@@ -238,12 +240,33 @@ async function triggerEarphoneBrief() {
   }
 }
 
-function speakBrief() {
-  if (!canSpeak || !briefReply.value) return
-  window.speechSynthesis.cancel()
-  const u = new SpeechSynthesisUtterance(briefReply.value)
-  u.lang = 'zh-CN'
-  window.speechSynthesis.speak(u)
+function stopWatchAudio() {
+  if (watchAudio) {
+    watchAudio.pause()
+    watchAudio = null
+  }
+  if (watchAudioUrl) {
+    URL.revokeObjectURL(watchAudioUrl)
+    watchAudioUrl = ''
+  }
+}
+
+async function speakBrief() {
+  if (!briefReply.value) return
+  stopWatchAudio()
+  try {
+    const blob = await apiFetchBlob('/companion/tts', {
+      method: 'POST',
+      body: JSON.stringify({ text: briefReply.value })
+    })
+    watchAudioUrl = URL.createObjectURL(blob)
+    watchAudio = new Audio(watchAudioUrl)
+    watchAudio.onended = () => stopWatchAudio()
+    watchAudio.onerror = () => stopWatchAudio()
+    await watchAudio.play()
+  } catch {
+    stopWatchAudio()
+  }
 }
 
 watch(
@@ -252,8 +275,8 @@ watch(
     if (val) {
       watchToast.value = ''
       loadWatchStatus()
-    } else if (canSpeak) {
-      window.speechSynthesis.cancel()
+    } else {
+      stopWatchAudio()
     }
   }
 )

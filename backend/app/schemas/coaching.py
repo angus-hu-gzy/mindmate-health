@@ -115,3 +115,8 @@ class CompanionChatResponse(BaseModel):
     source: Literal["llm", "local_companion"]
     evidence_used: list[str] = Field(default_factory=list)
     device_mode: Literal["text", "earphone_brief"] = "text"
+
+
+class CompanionTTSRequest(BaseModel):
+    text: str = Field(min_length=1, max_length=600)
+    voice: str = Field(default="zh-CN-XiaoxiaoNeural", max_length=80)

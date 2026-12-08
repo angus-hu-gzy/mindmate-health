@@ -1,4 +1,10 @@
-from fastapi import APIRouter, Depends, Query, status
+import io
+import os
+import subprocess
+import tempfile
+
+import edge_tts
+from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from sqlalchemy.orm import Session
 
 from app.core.deps import get_current_user
@@ -7,6 +13,7 @@ from app.models.user import User
 from app.schemas.coaching import (
     CompanionChatRequest,
     CompanionChatResponse,
+    CompanionTTSRequest,
     FeedbackCreateRequest,
     FeedbackResponse,
     RecommendationDecisionRequest,
@@ -85,3 +92,55 @@ def companion_chat(
 ):
     """自然语言陪伴对话（支持手机文本与耳机简短语音陪伴模式，脱敏结合近期状态与兴趣亲和度）。"""
     return chat_with_companion(db, current_user, payload)
+
+
+@router.post("/companion/tts")
+async def companion_tts(
+    payload: CompanionTTSRequest,
+    current_user: User = Depends(get_current_user),
+):
+    """将陪伴回复合成为中文语音（优先使用 Edge 神经网络女声，离线时自动回退系统 SAPI WAV）。"""
+    clean_text = payload.text.strip()
+    try:
+        communicate = edge_tts.Communicate(clean_text, payload.voice)
+        buf = io.BytesIO()
+        async for chunk in communicate.stream():
+            if chunk.get("type") == "audio":
+                buf.write(chunk["data"])
+        audio_bytes = buf.getvalue()
+        if audio_bytes:
+            return Response(content=audio_bytes, media_type="audio/mpeg")
+    except Exception:
+        pass
+
+    # Windows 本地离线兜底（System.Speech SAPI）
+    if os.name == "nt":
+        tmp_wav = tempfile.NamedTemporaryFile(suffix=".wav", delete=False)
+        tmp_path = tmp_wav.name
+        tmp_wav.close()
+        try:
+            ps_script = (
+                "Add-Type -AssemblyName System.Speech; "
+                "$s = New-Object System.Speech.Synthesis.SpeechSynthesizer; "
+                "$s.SetOutputToWaveFile($env:MM_TTS_OUT); "
+                "$s.Speak($env:MM_TTS_TEXT); "
+                "$s.Dispose()"
+            )
+            env = {**os.environ, "MM_TTS_OUT": tmp_path, "MM_TTS_TEXT": clean_text}
+            subprocess.run(
+                ["powershell", "-NoProfile", "-Command", ps_script],
+                env=env,
+                check=True,
+                timeout=15,
+            )
+            with open(tmp_path, "rb") as f:
+                wav_bytes = f.read()
+            if wav_bytes:
+                return Response(content=wav_bytes, media_type="audio/wav")
+        except Exception:
+            pass
+        finally:
+            if os.path.exists(tmp_path):
+                os.remove(tmp_path)
+
+    raise HTTPException(status_code=503, detail="语音合成服务暂不可用")
