@@ -31,7 +31,7 @@
           </button>
           <button
             @click="handleLogin"
-            class="flex-1 rounded-2xl bg-ink text-white py-2.5 text-sm font-medium hover:bg-ink/90 transition"
+            class="flex-1 rounded-2xl bg-slate-900 text-white py-2.5 text-sm font-medium hover:bg-slate-800 transition"
           >
             登录
           </button>
@@ -229,13 +229,22 @@ async function loadStatus() {
 async function handleRegister() {
   error.value = ''
   message.value = ''
+  const cleanUser = username.value.trim()
+  if (!/^[a-zA-Z0-9_.-]{3,64}$/.test(cleanUser)) {
+    error.value = '用户名需为 3～64 位英文字母、数字或 _ . -（暂不支持中文或空格）'
+    return
+  }
+  if (!password.value || password.value.length < 6) {
+    error.value = '密码长度至少为 6 位'
+    return
+  }
   try {
     const res = await apiRequest('/auth/register', {
       method: 'POST',
       body: JSON.stringify({
-        username: username.value,
+        username: cleanUser,
         password: password.value,
-        nickname: username.value
+        nickname: cleanUser
       })
     })
     setAuthToken(res.access_token)
@@ -250,11 +259,16 @@ async function handleRegister() {
 async function handleLogin() {
   error.value = ''
   message.value = ''
+  const cleanUser = username.value.trim()
+  if (!cleanUser || !password.value) {
+    error.value = '请先输入用户名和密码'
+    return
+  }
   try {
     const res = await apiRequest('/auth/login', {
       method: 'POST',
       body: JSON.stringify({
-        username: username.value,
+        username: cleanUser,
         password: password.value
       })
     })

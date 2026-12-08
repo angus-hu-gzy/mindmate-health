@@ -30,7 +30,26 @@ export async function apiRequest(path, options = {}) {
 
   if (!response.ok) {
     const errBody = await response.json().catch(() => ({}))
-    const detail = errBody.detail || `请求失败 (${response.status})`
+    let detail = `请求失败 (${response.status})`
+    if (typeof errBody.detail === 'string' && errBody.detail) {
+      detail = errBody.detail
+    } else if (Array.isArray(errBody.detail) && errBody.detail.length) {
+      const fieldNames = {
+        username: '用户名',
+        password: '密码',
+        nickname: '昵称',
+        title: '标题',
+        duration_minutes: '时长'
+      }
+      detail = errBody.detail
+        .map((item) => {
+          const field = Array.isArray(item.loc) ? item.loc[item.loc.length - 1] : ''
+          const label = fieldNames[field] || field
+          const msg = item.msg || '格式不正确'
+          return label ? `${label}：${msg}` : msg
+        })
+        .join('；')
+    }
     throw new Error(detail)
   }
 

@@ -404,7 +404,7 @@
               <button
                 @click="submitFeedback(item)"
                 :disabled="feedbackSent[item.id]"
-                class="w-full rounded-xl bg-ink text-white py-2.5 text-xs font-medium disabled:opacity-50"
+                class="w-full rounded-xl bg-slate-900 text-white py-2.5 text-xs font-medium disabled:opacity-50"
               >
                 {{ feedbackSent[item.id] ? '反馈已保存' : '保存行动反馈' }}
               </button>

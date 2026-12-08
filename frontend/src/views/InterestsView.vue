@@ -124,7 +124,7 @@
             <button
               type="submit"
               :disabled="submitting || !newName.trim()"
-              class="w-full rounded-xl bg-ink text-white py-2.5 text-sm font-medium disabled:opacity-50"
+              class="w-full rounded-xl bg-slate-900 text-white py-2.5 text-sm font-medium disabled:opacity-50"
             >
               {{ submitting ? '添加中...' : '添加到探索清单' }}
             </button>
@@ -241,7 +241,7 @@
                       class="py-1.5 rounded-xl text-[11px] font-medium transition"
                       :class="
                         tryForm.recovery_effect === opt.value
-                          ? 'bg-ink text-white'
+                          ? 'bg-slate-900 text-white'
                           : 'bg-canvas text-ink-muted'
                       "
                     >
