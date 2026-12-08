@@ -137,3 +137,59 @@ def test_weekly_report_demo_fallback_and_real_data_priority(test_env):
     assert real_body["summary"]["checkin_count"] == 1
     assert real_body["summary"]["avg_mood"] == 5.0
     assert real_body["activity_correlations"][0]["activity_type"] == "running"
+
+
+def test_companion_chat_and_interest_fused_recommendation(test_env):
+    client = test_env["client"]
+    headers = _register_and_headers(client, "companion_s5_user")
+
+    # 添加高亲和度兴趣并记录体验
+    i_resp = client.post(
+        "/api/v1/interests",
+        headers=headers,
+        json={"name": "吉他弹唱", "category": "creative", "origin": "user_added"},
+    )
+    assert i_resp.status_code == 201
+    interest_id = i_resp.json()["id"]
+
+    try_resp = client.post(
+        f"/api/v1/interests/{interest_id}/try",
+        headers=headers,
+        json={
+            "actual_minutes": 25,
+            "pleasure_score": 5,
+            "engagement_score": 5,
+            "recovery_effect": "recharged",
+            "would_repeat": True,
+        },
+    )
+    assert try_resp.status_code == 201
+
+    # 1. 结构化建议应融合高亲和兴趣
+    rec_resp = client.post("/api/v1/recommendations/generate", headers=headers)
+    assert rec_resp.status_code == 201
+    rec_body = rec_resp.json()
+    assert any("吉他弹唱" in s["title"] for s in rec_body["suggestions"])
+
+    # 2. 自然语言对话（文本模式）应返回共情回复、追问与微行动
+    chat_resp = client.post(
+        "/api/v1/companion/chat",
+        headers=headers,
+        json={"message": "最近复习好累，帮我推荐个放松方式", "history": [], "mode": "text"},
+    )
+    assert chat_resp.status_code == 200
+    chat_body = chat_resp.json()
+    assert chat_body["source"] == "local_companion"
+    assert chat_body["device_mode"] == "text"
+    assert len(chat_body["reply"]) > 0
+    assert len(chat_body["follow_up_question"]) > 0
+    assert any("吉他弹唱" in ev for ev in chat_body["evidence_used"])
+
+    # 3. 耳机简短语音陪伴模式
+    ear_resp = client.post(
+        "/api/v1/companion/chat",
+        headers=headers,
+        json={"message": "压力有点大", "history": [], "mode": "earphone_brief"},
+    )
+    assert ear_resp.status_code == 200
+    assert ear_resp.json()["device_mode"] == "earphone_brief"

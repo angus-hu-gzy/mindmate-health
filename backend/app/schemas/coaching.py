@@ -82,3 +82,23 @@ class FeedbackResponse(BaseModel):
     would_repeat: bool
     comment: str | None
     created_at: datetime
+
+
+class ChatTurn(BaseModel):
+    role: Literal["user", "assistant"]
+    content: str = Field(min_length=1, max_length=600)
+
+
+class CompanionChatRequest(BaseModel):
+    message: str = Field(min_length=1, max_length=500)
+    history: list[ChatTurn] = Field(default_factory=list, max_length=10)
+    mode: Literal["text", "earphone_brief"] = "text"
+
+
+class CompanionChatResponse(BaseModel):
+    reply: str
+    follow_up_question: str
+    suggested_actions: list[SuggestionItem] = Field(default_factory=list)
+    source: Literal["llm", "local_companion"]
+    evidence_used: list[str] = Field(default_factory=list)
+    device_mode: Literal["text", "earphone_brief"] = "text"

@@ -5,12 +5,15 @@ from app.core.deps import get_current_user
 from app.database import get_db
 from app.models.user import User
 from app.schemas.coaching import (
+    CompanionChatRequest,
+    CompanionChatResponse,
     FeedbackCreateRequest,
     FeedbackResponse,
     RecommendationDecisionRequest,
     RecommendationResponse,
 )
 from app.services.coaching_service import (
+    chat_with_companion,
     decide_recommendation,
     generate_recommendation,
     list_feedback,
@@ -72,3 +75,13 @@ def read_feedback(
     db: Session = Depends(get_db),
 ):
     return list_feedback(db, current_user.id, limit)
+
+
+@router.post("/companion/chat", response_model=CompanionChatResponse)
+def companion_chat(
+    payload: CompanionChatRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """自然语言陪伴对话（支持手机文本与耳机简短语音陪伴模式，脱敏结合近期状态与兴趣亲和度）。"""
+    return chat_with_companion(db, current_user, payload)

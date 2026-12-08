@@ -10,10 +10,12 @@ from fastapi import HTTPException, status
 from sqlalchemy.orm import Session
 
 from app.config import settings
-from app.models.coaching import Feedback, Recommendation
+from app.models.coaching import Feedback, Interest, Recommendation
 from app.models.health import Activity, MoodCheckin, WearableMetric
 from app.models.user import User, UserPreference
 from app.schemas.coaching import (
+    CompanionChatRequest,
+    CompanionChatResponse,
     FeedbackCreateRequest,
     GeneratedInsight,
     RecommendationDecisionRequest,
@@ -157,7 +159,22 @@ def _build_context(db: Session, user: User, target: date) -> dict:
     }
 
 
-def _rule_insight(context: dict, preference: UserPreference) -> GeneratedInsight:
+INTEREST_TO_SUGGESTION_CAT = {
+    "movement": "movement",
+    "creative": "creative",
+    "mindfulness": "rest",
+    "social": "social",
+    "learning": "study_break",
+    "outdoors": "movement",
+    "other": "creative",
+}
+
+
+def _rule_insight(
+    context: dict,
+    preference: UserPreference,
+    top_interests: list[Interest] | None = None,
+) -> GeneratedInsight:
     report = context["self_report_7d"]
     evidence: list[str] = []
     observations: list[str] = []
@@ -207,6 +224,29 @@ def _rule_insight(context: dict, preference: UserPreference) -> GeneratedInsight
             duration_minutes=duration,
             rationale="用轻量活动给自己一个转换节奏的机会，是否有帮助由你来判断。",
         ))
+    if top_interests:
+        for interest in top_interests:
+            if interest.try_count > 0 or interest.affinity_score >= 0.55:
+                mapped_cat = INTEREST_TO_SUGGESTION_CAT.get(interest.category, "creative")
+                if mapped_cat not in muted:
+                    pct = round(interest.affinity_score * 100)
+                    candidates.append(
+                        SuggestionItem(
+                            title=f"安排一段「{interest.name}」小体验",
+                            category=mapped_cat,
+                            duration_minutes=duration,
+                            rationale=(
+                                f"结合你的兴趣探索记录，「{interest.name}」当前亲和度为 {pct}%"
+                                + (
+                                    f"（平均快乐感 {interest.avg_pleasure}/5），适合用来切换节奏。"
+                                    if interest.avg_pleasure is not None
+                                    else "，适合用来低门槛转换状态。"
+                                )
+                            ),
+                        )
+                    )
+                    evidence.append(f"兴趣亲和度参考：「{interest.name}」{pct}%（已体验 {interest.try_count} 次）")
+                    break
     candidates.append(SuggestionItem(
         title="记录一次此刻的精力与感受",
         category="self_checkin",
@@ -279,7 +319,14 @@ def generate_recommendation(db: Session, user: User) -> Recommendation:
     context = _build_context(db, user, today)
     quiet = _in_quiet_hours(now, preference.quiet_hours or {}, local_tz)
 
-    insight = _rule_insight(context, preference)
+    top_interests = (
+        db.query(Interest)
+        .filter(Interest.user_id == user.id, Interest.status == "active")
+        .order_by(Interest.affinity_score.desc(), Interest.try_count.desc())
+        .limit(3)
+        .all()
+    )
+    insight = _rule_insight(context, preference, top_interests=top_interests)
     used_fallback = True
     reason = "规则引擎生成；没有把穿戴指标解释为情绪或医学结论。"
     if quiet:
@@ -400,4 +447,267 @@ def list_feedback(db: Session, user_id: str, limit: int) -> list[Feedback]:
         .order_by(Feedback.created_at.desc())
         .limit(limit)
         .all()
+    )
+
+
+def _local_companion_reply(
+    message: str,
+    mode: str,
+    latest_metric: WearableMetric | None,
+    latest_checkin: MoodCheckin | None,
+    top_interests: list[Interest],
+    preference: UserPreference,
+    evidence_used: list[str],
+) -> CompanionChatResponse:
+    text = message.strip()
+    muted = set(preference.muted_categories or [])
+    durations = [int(v) for v in (preference.preferred_durations or [10, 15, 20]) if 5 <= int(v) <= 120]
+    short_dur = min(durations) if durations else 10
+    normal_dur = durations[0] if durations else 15
+
+    top_interest = top_interests[0] if top_interests else None
+    interest_hint = (
+        f"你之前对「{top_interest.name}」的亲和度有 {round(top_interest.affinity_score * 100)}%"
+        if top_interest
+        else ""
+    )
+
+    actions: list[SuggestionItem] = []
+
+    if any(k in text for k in ("累", "疲惫", "困", "熬夜", "没电", "耗尽")):
+        if mode == "earphone_brief":
+            reply = f"听起来今天消耗挺大的。先别硬撑，闭眼深呼吸或放下屏幕歇 {short_dur} 分钟，身体电量慢慢回一点再说。"
+        else:
+            metric_note = (
+                f"你最近的身体电量记录是 {latest_metric.body_battery_current}，"
+                if latest_metric and latest_metric.body_battery_current is not None
+                else ""
+            )
+            reply = (
+                f"听起来你现在确实挺消耗的。{metric_note}先不用逼自己立刻进入高效状态，"
+                f"可以给自己一个 {short_dur} 分钟的低负担空档，让大脑和眼睛先缓一下。"
+            )
+        follow_up = "这种累更像是连续用脑后的发木，还是昨晚没睡够带来的犯困？"
+        if "rest" not in muted:
+            actions.append(
+                SuggestionItem(
+                    title="放下屏幕闭眼小憩或轻拉伸",
+                    category="rest",
+                    duration_minutes=short_dur,
+                    rationale="精力偏低时先做零决策成本的短暂恢复。",
+                )
+            )
+    elif any(k in text for k in ("压力", "焦虑", "考试", "ddl", "DDL", "紧张", "烦")):
+        if mode == "earphone_brief":
+            reply = f"任务堆在一起确实容易紧绷。先挑一件最小的事，或者起身走动 {short_dur} 分钟，把节奏慢半拍。"
+        else:
+            reply = (
+                "面对密集任务或截止日期时感到紧绷很正常。不用一下子把所有事想完，"
+                f"先把注意力从脑海里的清单挪开 {short_dur} 分钟，换个环境喘口气，再只定下一步最小动作。"
+            )
+        follow_up = "此刻最让你心里发紧的是哪一件事？需要把它拆成一个 15 分钟的小起点吗？"
+        if "study_break" not in muted:
+            actions.append(
+                SuggestionItem(
+                    title="离开书桌做 5 分钟慢呼吸 + 拆解最小一步",
+                    category="study_break",
+                    duration_minutes=max(5, short_dur),
+                    rationale="短暂抽离能降低紧绷感，再回到具体小任务会更容易启动。",
+                )
+            )
+    elif any(k in text for k in ("兴趣", "投入", "喜欢", "做什么", "推荐", "无聊", "没动力")):
+        if top_interest:
+            pct = round(top_interest.affinity_score * 100)
+            if mode == "earphone_brief":
+                reply = f"最近你和「{top_interest.name}」的亲和度最高（{pct}%），要不要花 {normal_dur} 分钟轻轻松松试一下？"
+            else:
+                reply = (
+                    f"从你之前的体验反馈看，「{top_interest.name}」目前亲和度最高（{pct}%），"
+                    "往往比硬刷手机更能带来真实的投入感。我们可以从低门槛的小时长开始，不追求完美。"
+                )
+            follow_up = f"除了「{top_interest.name}」，最近有没有哪件小事让你做完后觉得时间过得特别快？"
+        else:
+            reply = "没动力的时候，往往是因为眼前的事太大、反馈太慢。可以先从一件 10 分钟就能获得小满足的轻探索开始，比如去校园走一圈或听两首喜欢的歌。"
+            follow_up = "你最近一次觉得「整个人放松下来」是在做什么的时候？"
+    elif any(k in text for k in ("开心", "不错", "轻松", "成就感", "挺好")):
+        if mode == "earphone_brief":
+            reply = "真好，把这份轻松和顺手的感觉记下来！顺便留意一下今天是什么让你状态这么稳。"
+        else:
+            reply = (
+                "听到你现在状态不错很为你高兴！这种轻松或有成就感的时刻其实很宝贵，"
+                "记下刚刚做了什么，以后状态低谷时就能直接复用这份属于你自己的恢复配方。"
+            )
+        follow_up = "今天哪一个小片段让你觉得最加分？"
+    else:
+        if mode == "earphone_brief":
+            reply = (
+                f"我听到了。{interest_hint + '，' if interest_hint else ''}"
+                f"先按你此刻的舒服节奏来，有需要随时给自己留 {short_dur} 分钟喘口气。"
+            )
+        else:
+            checkin_note = (
+                f"你最近一次主观打卡的精力是 {latest_checkin.energy_level}/5、心情是 {latest_checkin.mood_valence}/5。"
+                if latest_checkin
+                else ""
+            )
+            reply = (
+                f"谢谢你愿意跟我说这些。{checkin_note}"
+                "不管今天是想推进一点小目标，还是只想安安静静缓一会儿，我都陪你一起按当下的体力来安排。"
+            )
+        follow_up = "你现在更想「先缓一缓充电」，还是「找一件有意思的小事换换脑子」？"
+
+    # 融合最高亲和度兴趣作为可选微行动
+    if top_interest:
+        mapped_cat = INTEREST_TO_SUGGESTION_CAT.get(top_interest.category, "creative")
+        if mapped_cat not in muted:
+            actions.append(
+                SuggestionItem(
+                    title=f"体验 {normal_dur} 分钟「{top_interest.name}」",
+                    category=mapped_cat,
+                    duration_minutes=normal_dur,
+                    rationale=f"你的历史亲和度为 {round(top_interest.affinity_score * 100)}%，适合低压力切换状态。",
+                )
+            )
+    if not actions and "self_checkin" not in muted:
+        actions.append(
+            SuggestionItem(
+                title="花 5 秒做一次主观状态校准",
+                category="self_checkin",
+                duration_minutes=5,
+                rationale="先记录当下感受，让后续陪伴更贴合你的真实状态。",
+            )
+        )
+
+    return CompanionChatResponse(
+        reply=reply,
+        follow_up_question=follow_up,
+        suggested_actions=actions[:2],
+        source="local_companion",
+        evidence_used=evidence_used,
+        device_mode=mode,
+    )
+
+
+def chat_with_companion(
+    db: Session,
+    user: User,
+    payload: CompanionChatRequest,
+) -> CompanionChatResponse:
+    preference = get_or_create_preferences(db, user.id)
+    local_tz = _local_tz(user)
+    now = datetime.now(timezone.utc)
+    quiet = _in_quiet_hours(now, preference.quiet_hours or {}, local_tz)
+
+    latest_metric = (
+        db.query(WearableMetric)
+        .filter(WearableMetric.user_id == user.id, WearableMetric.is_demo.is_(False))
+        .order_by(WearableMetric.metric_date.desc())
+        .first()
+    )
+    if latest_metric is None:
+        latest_metric = (
+            db.query(WearableMetric)
+            .filter(WearableMetric.user_id == user.id, WearableMetric.is_demo.is_(True))
+            .order_by(WearableMetric.metric_date.desc())
+            .first()
+        )
+
+    latest_checkin = (
+        db.query(MoodCheckin)
+        .filter(MoodCheckin.user_id == user.id)
+        .order_by(MoodCheckin.checked_at.desc())
+        .first()
+    )
+
+    top_interests = (
+        db.query(Interest)
+        .filter(Interest.user_id == user.id, Interest.status == "active")
+        .order_by(Interest.affinity_score.desc(), Interest.try_count.desc())
+        .limit(3)
+        .all()
+    )
+
+    evidence_used: list[str] = []
+    if latest_metric:
+        tag = "（演示数据）" if latest_metric.is_demo else "（穿戴数据）"
+        if latest_metric.body_battery_current is not None:
+            evidence_used.append(f"身体电量 {latest_metric.body_battery_current}{tag}")
+        if latest_metric.sleep_minutes is not None:
+            evidence_used.append(f"最近睡眠 {round(latest_metric.sleep_minutes / 60, 1)}h{tag}")
+    if latest_checkin:
+        evidence_used.append(f"主观打卡：精力 {latest_checkin.energy_level}/5 · 心情 {latest_checkin.mood_valence}/5")
+    if top_interests:
+        top = top_interests[0]
+        evidence_used.append(f"高亲和兴趣：{top.name}（{round(top.affinity_score * 100)}%）")
+
+    if not quiet and preference.allow_ai_analysis and settings.llm_api_key:
+        try:
+            brief_hint = (
+                "这是耳机语音简短陪伴模式，reply 控制在 55 字以内、口语温暖自然。"
+                if payload.mode == "earphone_brief"
+                else "reply 控制在 120 字以内，温和共情、务实不居高临下。"
+            )
+            system_prompt = (
+                "你是面向大学生的身心健康与生活成长伙伴 MindMate。"
+                "严格遵守：不做医疗诊断或心理疾病判断，不把穿戴指标直接等同于情绪，尊重用户自主选择。"
+                f"{brief_hint}"
+                "返回 JSON 对象：{\"reply\": str, \"follow_up_question\": str}。"
+            )
+            deidentified_ctx = {
+                "evidence_summary": evidence_used,
+                "companion_style": preference.companion_style,
+                "mode": payload.mode,
+            }
+            messages = [
+                {"role": "system", "content": system_prompt},
+                {"role": "system", "content": f"用户脱敏状态上下文：{json.dumps(deidentified_ctx, ensure_ascii=False)}"},
+            ]
+            for turn in payload.history[-6:]:
+                messages.append({"role": turn.role, "content": turn.content})
+            messages.append({"role": "user", "content": payload.message})
+
+            response = httpx.post(
+                settings.llm_base_url.rstrip("/") + "/chat/completions",
+                headers={"Authorization": f"Bearer {settings.llm_api_key}"},
+                json={
+                    "model": settings.llm_model,
+                    "temperature": 0.4,
+                    "response_format": {"type": "json_object"},
+                    "messages": messages,
+                },
+                timeout=settings.llm_timeout_seconds,
+            )
+            response.raise_for_status()
+            parsed = json.loads(response.json()["choices"][0]["message"]["content"])
+            reply_text = str(parsed.get("reply", "")).strip()
+            follow_up = str(parsed.get("follow_up_question", "")).strip()
+            if reply_text and not MEDICAL_CLAIMS.search(reply_text + " " + follow_up):
+                local_fallback = _local_companion_reply(
+                    payload.message,
+                    payload.mode,
+                    latest_metric,
+                    latest_checkin,
+                    top_interests,
+                    preference,
+                    evidence_used,
+                )
+                return CompanionChatResponse(
+                    reply=reply_text,
+                    follow_up_question=follow_up or local_fallback.follow_up_question,
+                    suggested_actions=local_fallback.suggested_actions,
+                    source="llm",
+                    evidence_used=evidence_used,
+                    device_mode=payload.mode,
+                )
+        except Exception as exc:
+            logger.warning("Companion chat fell back to local engine (%s)", type(exc).__name__)
+
+    return _local_companion_reply(
+        payload.message,
+        payload.mode,
+        latest_metric,
+        latest_checkin,
+        top_interests,
+        preference,
+        evidence_used,
     )
