@@ -1,7 +1,7 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.api import auth, coaching, demo, garmin, healthz, me, status
+from app.api import auth, coaching, demo, garmin, healthz, interests, me, reports, status
 from app.config import settings
 
 
@@ -27,6 +27,8 @@ def create_app() -> FastAPI:
     app.include_router(garmin.router, prefix=api_prefix)
     app.include_router(status.router, prefix=api_prefix)
     app.include_router(coaching.router, prefix=api_prefix)
+    app.include_router(interests.router, prefix=api_prefix)
+    app.include_router(reports.router, prefix=api_prefix)
     app.include_router(demo.router, prefix=api_prefix)
 
     return app

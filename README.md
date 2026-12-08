@@ -1,6 +1,6 @@
 # MindMate — 面向大学生的 AI 身心健康与生活成长伙伴
 
-> 阶段 1、阶段 2 与阶段 3 的核心实现已接入：Garmin 导入、数据完整度、今日状态、用户反馈、身心趋势分析、规则建议及可选 LLM 辅助。
+> 阶段 1～4 的核心实现已全部接入：Garmin 导入、数据完整度、今日状态、用户反馈、身心趋势分析、规则建议及可选 LLM 辅助、兴趣探索与亲和度演化、成长周报与活动关联分析。
 
 ## 目录结构
 
@@ -19,6 +19,12 @@
 - 建议闭环：`POST /api/v1/recommendations/generate` 生成建议；`POST /api/v1/recommendations/{id}/decision` 接受、修改或拒绝；`POST /api/v1/feedback` 保存行动后的主观反馈。
 - 偏好设置支持 AI 授权、沟通风格、静默时间、屏蔽建议类型与偏好时长。
 - 当前文件导入器支持 `.json`、`.csv` 和 `.zip` 中识别的 JSON/活动 CSV；Garmin 官方还提供 Wellness `.FIT` 导出，本项目尚未解析 FIT。Garmin Personal API 端点当前只验证 token 响应结构，不执行健康数据同步。
+
+## 阶段 4 功能
+
+- 兴趣探索：`GET/POST/PATCH/DELETE /api/v1/interests` 管理兴趣清单，`POST /api/v1/interests/{id}/try` 记录单次体验（快乐感、投入感、恢复感、复试意愿）并动态演化亲和度，`GET /api/v1/interests/suggestions` 结合亲和度与近期主观状态生成推荐。
+- 成长报告：`GET /api/v1/reports/weekly?days=7|14|30` 聚合睡眠、压力、心率、步数、主观心情与精力趋势，并按活动类型对比同日情绪关联与兴趣亲和度排行；真实数据优先，无真实数据时自动回退并明确标注为演示数据。
+- 前端体验：完成「兴趣探索」与「成长报告」（ECharts 双轴趋势图与关联分析），并在首页新增「一键体验演示模式」方便快速预览完整功能。
 
 ## 快速运行
 

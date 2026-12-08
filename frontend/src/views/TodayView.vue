@@ -9,12 +9,22 @@
       <p class="text-sm text-slate-600">
         请先前往「设置与数据」注册或登录账号，然后即可导入 Garmin 数据、加载体验演示数据并记录今日状态。
       </p>
-      <RouterLink
-        to="/settings"
-        class="inline-block rounded-xl bg-brand-600 text-white px-4 py-2 text-sm font-medium"
-      >
-        前往登录 / 初始化
-      </RouterLink>
+      <div class="flex flex-wrap gap-2 pt-1">
+        <button
+          @click="quickStartDemo"
+          :disabled="startingDemo"
+          class="rounded-xl bg-brand-600 text-white px-4 py-2 text-sm font-medium disabled:opacity-50"
+        >
+          {{ startingDemo ? '正在初始化演示数据...' : '一键体验演示模式' }}
+        </button>
+        <RouterLink
+          to="/settings"
+          class="inline-block rounded-xl border border-slate-200 bg-white text-slate-700 px-4 py-2 text-sm font-medium"
+        >
+          前往登录 / 注册
+        </RouterLink>
+      </div>
+      <p v-if="errorMsg" class="text-xs text-rose-600">{{ errorMsg }}</p>
     </div>
 
     <template v-else>
@@ -295,15 +305,59 @@
 
 <script setup>
 import { computed, onMounted, reactive, ref } from 'vue'
-import { apiRequest, getAuthToken } from '../api/client'
+import { apiRequest, getAuthToken, setAuthToken } from '../api/client'
 import EChartBox from '../components/EChartBox.vue'
 
 const isLoggedIn = ref(Boolean(getAuthToken()))
 const statusData = ref(null)
 const feedbackMsg = ref('')
 const errorMsg = ref('')
+const startingDemo = ref(false)
 const submittingCheckin = ref(false)
 const submittingActivity = ref(false)
+
+async function quickStartDemo() {
+  startingDemo.value = true
+  errorMsg.value = ''
+  try {
+    let authRes
+    try {
+      authRes = await apiRequest('/auth/login', {
+        method: 'POST',
+        body: JSON.stringify({ username: 'demo_student', password: 'demo123456' })
+      })
+    } catch {
+      authRes = await apiRequest('/auth/register', {
+        method: 'POST',
+        body: JSON.stringify({
+          username: 'demo_student',
+          password: 'demo123456',
+          nickname: '体验同学',
+          timezone: 'Asia/Shanghai'
+        })
+      })
+    }
+    setAuthToken(authRes.access_token)
+    isLoggedIn.value = true
+    await apiRequest('/demo/seed', { method: 'POST' })
+    const existingInterests = await apiRequest('/interests').catch(() => [])
+    if (!existingInterests.length) {
+      const starters = [
+        { name: '校园慢跑', category: 'movement', origin: 'preset' },
+        { name: '黄昏散步摄影', category: 'outdoors', origin: 'preset' },
+        { name: '手账与涂鸦', category: 'creative', origin: 'preset' }
+      ]
+      for (const item of starters) {
+        await apiRequest('/interests', { method: 'POST', body: JSON.stringify(item) }).catch(() => {})
+      }
+    }
+    await loadTodayStatus()
+  } catch (err) {
+    errorMsg.value = err.message || '初始化演示模式失败'
+  } finally {
+    startingDemo.value = false
+  }
+}
 
 const quickTags = ['轻松', '专注', '用脑疲劳', '困倦', '紧绷', '有成就感']
 
