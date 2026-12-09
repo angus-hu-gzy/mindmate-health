@@ -120,6 +120,11 @@
         <input type="checkbox" v-model="prefs.allow_ai_analysis" @change="savePrefs" class="h-5 w-5 accent-brand-600" />
       </label>
 
+      <label class="flex items-center justify-between text-sm text-ink rounded-2xl bg-canvas px-4 py-3">
+        <span>显示悬浮陪伴桌宠（大肥鱼）</span>
+        <input type="checkbox" v-model="petEnabled" @change="togglePet" class="h-5 w-5 accent-brand-600" />
+      </label>
+
       <label class="block space-y-1.5 text-xs">
         <span class="text-ink-muted font-medium">陪伴沟通风格</span>
         <select
@@ -194,6 +199,13 @@ const lastBatch = ref(null)
 const fileInput = ref(null)
 const message = ref('')
 const error = ref('')
+const petEnabled = ref(localStorage.getItem('mindmate_pet_enabled') !== 'false')
+
+function togglePet() {
+  localStorage.setItem('mindmate_pet_enabled', petEnabled.value ? 'true' : 'false')
+  window.dispatchEvent(new CustomEvent('mindmate-pet-toggle', { detail: petEnabled.value }))
+  message.value = petEnabled.value ? '已开启悬浮桌宠大肥鱼' : '已隐藏悬浮桌宠大肥鱼'
+}
 const preferenceCategories = [
   { value: 'rest', label: '休息' },
   { value: 'movement', label: '轻量活动' },

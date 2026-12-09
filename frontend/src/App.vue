@@ -96,11 +96,13 @@
       </div>
     </nav>
     <WatchModal :open="watchOpen" @close="watchOpen = false" />
+    <FatFishPet />
   </div>
 </template>
 
 <script setup>
 import { ref } from 'vue'
+import FatFishPet from './components/FatFishPet.vue'
 import WatchModal from './components/WatchModal.vue'
 
 const watchOpen = ref(false)
