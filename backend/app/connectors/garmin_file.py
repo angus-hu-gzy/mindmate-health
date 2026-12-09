@@ -22,8 +22,8 @@ from app.models.health import (
     WearableSample,
 )
 
-MAX_UPLOAD_BYTES = 20 * 1024 * 1024
-MAX_ZIP_UNCOMPRESSED_BYTES = 50 * 1024 * 1024
+MAX_UPLOAD_BYTES = 50 * 1024 * 1024
+MAX_ZIP_UNCOMPRESSED_BYTES = 150 * 1024 * 1024
 ALLOWED_EXTENSIONS = {".json", ".csv", ".zip"}
 
 TRACKED_DAILY_FIELDS = (
@@ -501,15 +501,16 @@ def _extract_uds_record(
                 )
                 _apply_stats(stats, sample_outcome)
 
-    # 提取全天平均压力（来自 UDSFile allDayStress.aggregatorList）
+    # 提取全天平均压力（来自 UDSFile allDayStress.aggregatorList；Garmin 用 -1/-2 表示当日未测到压力）
     stress_avg = None
     stress_obj = entry.get("allDayStress")
     if isinstance(stress_obj, dict):
         for agg in stress_obj.get("aggregatorList") or []:
             if isinstance(agg, dict) and str(agg.get("type") or "").upper() == "TOTAL":
-                stress_avg = _bounded_int(
-                    _parse_int(agg.get("averageStressLevel")), 0, 100, "平均压力", errors, stats
-                )
+                raw_stress = _parse_int(agg.get("averageStressLevel"))
+                if raw_stress in (-1, -2):
+                    raw_stress = None
+                stress_avg = _bounded_int(raw_stress, 0, 100, "平均压力", errors, stats)
                 break
 
     sleep_secs = _bounded_int(
@@ -619,6 +620,137 @@ def _extract_sleep_record(
     _apply_stats(stats, outcome)
 
 
+def _parse_epoch_ms(val: Any) -> datetime | None:
+    num = _parse_float(val)
+    if num is None or num <= 0:
+        return None
+    # Garmin timestamps in summarizedActivitiesExport are in milliseconds
+    secs = num / 1000.0 if num > 1e11 else num
+    try:
+        return datetime.fromtimestamp(secs, tz=timezone.utc)
+    except (OverflowError, OSError, ValueError):
+        return None
+
+
+def _extract_summarized_activities(
+    db: Session,
+    *,
+    user_id: str,
+    batch_id: str,
+    activities: list[Any],
+    default_timezone,
+    stats: dict[str, int],
+    errors: list[dict],
+) -> None:
+    for item in activities:
+        if not isinstance(item, dict):
+            continue
+        activity_type = str(item.get("activityType") or item.get("sportType") or "").strip()
+        started_at = (
+            _parse_epoch_ms(item.get("beginTimestamp"))
+            or _parse_epoch_ms(item.get("startTimeGmt"))
+            or _parse_garmin_datetime(item.get("startTimeLocal"), default_timezone=default_timezone)
+        )
+        if not activity_type or started_at is None:
+            continue
+
+        title = str(item.get("name") or activity_type).strip()[:160] or activity_type
+        raw_dur_ms = _parse_float(item.get("duration"))
+        duration_mins = None
+        if raw_dur_ms is not None and raw_dur_ms > 0:
+            # Garmin summarizedActivitiesExport duration is in milliseconds
+            mins = int(round(raw_dur_ms / 60000.0)) if raw_dur_ms >= 1000 else int(round(raw_dur_ms / 60.0))
+            if 1 <= mins <= 1440:
+                duration_mins = mins
+
+        avg_hr = _bounded_int(_parse_int(item.get("avgHr")), 30, 240, "平均心率", errors, stats)
+        calories = _bounded_int(_parse_int(item.get("calories")), 0, 10000, "热量", errors, stats)
+        ext_raw = item.get("activityId")
+        external_id = (
+            str(ext_raw)
+            if ext_raw is not None
+            else hashlib.sha256(f"{activity_type}|{started_at.isoformat()}|{title}".encode("utf-8")).hexdigest()[:32]
+        )
+
+        outcome = _upsert_external_activity(
+            db,
+            user_id=user_id,
+            batch_id=batch_id,
+            source="garmin_file",
+            is_demo=False,
+            external_id=external_id,
+            activity_type=activity_type,
+            title=title,
+            started_at=started_at,
+            duration_minutes=duration_mins,
+            avg_hr=avg_hr,
+            calories=calories,
+        )
+        _apply_stats(stats, outcome)
+
+
+def _extract_biometric_weight(
+    db: Session,
+    *,
+    user_id: str,
+    batch_id: str,
+    entry: dict[str, Any],
+    default_timezone,
+    stats: dict[str, int],
+) -> None:
+    weight_obj = entry.get("weight")
+    if not isinstance(weight_obj, dict):
+        return
+    raw_grams = _parse_float(weight_obj.get("weight"))
+    if raw_grams is None or raw_grams <= 0:
+        return
+    weight_kg = round(raw_grams / 1000.0, 1) if raw_grams > 500 else round(raw_grams, 1)
+    if not (25.0 <= weight_kg <= 250.0):
+        return
+    meta = entry.get("metaData") if isinstance(entry.get("metaData"), dict) else {}
+    measured_at = (
+        _parse_garmin_datetime(weight_obj.get("timestampGMT"), default_timezone=timezone.utc)
+        or _parse_garmin_datetime(meta.get("calendarDate"), default_timezone=default_timezone)
+    )
+    if measured_at is None:
+        return
+
+    now = _utc_now()
+    existing = (
+        db.query(WearableSample)
+        .filter(
+            WearableSample.user_id == user_id,
+            WearableSample.sample_type == "weight_kg",
+            WearableSample.sample_time == measured_at,
+            WearableSample.source == "garmin_file",
+        )
+        .first()
+    )
+    if existing:
+        if existing.value_num == weight_kg:
+            _apply_stats(stats, "skipped")
+        else:
+            existing.value_num = weight_kg
+            existing.synced_at = now
+            _apply_stats(stats, "updated")
+    else:
+        db.add(
+            WearableSample(
+                user_id=user_id,
+                import_batch_id=batch_id,
+                sample_type="weight_kg",
+                sample_time=measured_at,
+                value_num=weight_kg,
+                unit="kg",
+                source="garmin_file",
+                is_demo=False,
+                measured_at=measured_at,
+                synced_at=now,
+            )
+        )
+        _apply_stats(stats, "inserted")
+
+
 def _process_json_bytes(
     db: Session,
     *,
@@ -643,6 +775,35 @@ def _process_json_bytes(
             stats["total"] += 1
             stats["errors"] += 1
             errors.append({"file": filename, "index": idx, "reason": "记录格式不是 JSON 对象"})
+            continue
+
+        # 跳过 Garmin sleepData 中的空 retro 占位对象
+        if set(entry.keys()) <= {"retro"}:
+            continue
+
+        # Garmin summarizedActivitiesExport 活动汇总 JSON
+        if isinstance(entry.get("summarizedActivitiesExport"), list):
+            _extract_summarized_activities(
+                db,
+                user_id=user_id,
+                batch_id=batch_id,
+                activities=entry["summarizedActivitiesExport"],
+                default_timezone=default_timezone,
+                stats=stats,
+                errors=errors,
+            )
+            continue
+
+        # Garmin userBioMetrics 体成分 JSON
+        if "metaData" in entry and ("weight" in entry or "height" in entry or "userSetNullForWeight" in entry):
+            _extract_biometric_weight(
+                db,
+                user_id=user_id,
+                batch_id=batch_id,
+                entry=entry,
+                default_timezone=default_timezone,
+                stats=stats,
+            )
             continue
 
         is_sleep = any(
@@ -769,7 +930,7 @@ async def import_garmin_upload(
     if len(raw_bytes) > MAX_UPLOAD_BYTES:
         raise HTTPException(
             status_code=status.HTTP_413_CONTENT_TOO_LARGE,
-            detail="文件超过 20MB 限制",
+            detail="文件超过 50MB 限制",
         )
 
     batch_id = str(uuid.uuid4())
@@ -833,11 +994,14 @@ async def import_garmin_upload(
                     if total_uncompressed > MAX_ZIP_UNCOMPRESSED_BYTES:
                         raise HTTPException(
                             status_code=status.HTTP_400_BAD_REQUEST,
-                            detail="压缩包解压总大小超过 50MB 安全限制",
+                            detail="压缩包解压总大小超过 150MB 安全限制",
                         )
                     lower_name = member_path.name.lower()
                     if lower_name.endswith(".json") and (
-                        "udsfile" in lower_name or "sleepdata" in lower_name
+                        "udsfile" in lower_name
+                        or "sleepdata" in lower_name
+                        or "summarizedactivities" in lower_name
+                        or "userbiometrics" in lower_name
                     ):
                         _process_json_bytes(
                             db,
