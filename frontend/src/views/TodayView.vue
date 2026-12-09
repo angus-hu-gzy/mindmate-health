@@ -34,21 +34,64 @@
     </div>
 
     <template v-else>
-      <!-- 0. 温柔陪伴火花（续火花签到） -->
+      <!-- 0. 温柔陪伴火花（续火花签到 + 粒子绽放特效） -->
       <div
         v-if="statusData?.spark"
-        class="rounded-3xl bg-surface p-4 shadow-soft border border-line space-y-3"
+        class="relative overflow-visible rounded-3xl bg-surface p-4 shadow-soft border transition-all duration-500 space-y-3"
+        :class="sparkBurst ? 'border-warm-600/50 ring-2 ring-warm-100' : 'border-line'"
       >
         <div class="flex items-center justify-between gap-3">
           <div class="flex items-center gap-3 min-w-0">
-            <div
-              class="w-10 h-10 rounded-2xl flex items-center justify-center shrink-0 transition"
-              :class="statusData.spark.lit_today ? 'bg-warm-100 text-warm-600' : 'bg-canvas text-ink-subtle'"
+            <button
+              type="button"
+              @click="triggerSparkEffect"
+              title="点击重放火花特效"
+              class="relative w-11 h-11 rounded-2xl flex items-center justify-center shrink-0 transition cursor-pointer"
+              :class="statusData.spark.lit_today ? 'bg-warm-100 text-warm-600 shadow-soft' : 'bg-canvas text-ink-subtle hover:bg-warm-50 hover:text-warm-600'"
             >
-              <svg class="w-5 h-5" viewBox="0 0 24 24" fill="currentColor">
+              <!-- 双层扩散光环 -->
+              <span
+                v-if="sparkBurst"
+                class="pointer-events-none absolute inset-0 rounded-2xl border-2 border-amber-400 animate-spark-ring"
+              ></span>
+              <span
+                v-if="sparkBurst"
+                class="pointer-events-none absolute inset-0 rounded-2xl bg-amber-300/35 animate-spark-ring"
+                style="animation-delay: 90ms"
+              ></span>
+
+              <!-- 14 颗 360° 绽放火花粒子 -->
+              <span
+                v-for="p in (sparkBurst ? sparkParticles : [])"
+                :key="p.id"
+                class="pointer-events-none absolute left-1/2 top-1/2 rounded-full animate-spark-particle z-20"
+                :style="{
+                  width: p.size + 'px',
+                  height: p.size + 'px',
+                  backgroundColor: p.color,
+                  '--tx': p.tx + 'px',
+                  '--ty': p.ty + 'px',
+                  animationDelay: p.delay + 'ms'
+                }"
+              ></span>
+
+              <!-- 上浮 +1 提示 -->
+              <span
+                v-if="sparkBurst"
+                class="pointer-events-none absolute left-1/2 -top-2 whitespace-nowrap px-2 py-0.5 rounded-full bg-amber-500 text-white text-[10px] font-semibold shadow-soft animate-spark-float z-30"
+              >
+                +1 火花点亮
+              </span>
+
+              <svg
+                class="w-5 h-5 relative z-10"
+                :class="sparkBurst ? 'animate-spark-pop text-amber-500 drop-shadow-[0_0_8px_rgba(245,158,11,0.75)]' : ''"
+                viewBox="0 0 24 24"
+                fill="currentColor"
+              >
                 <path d="M12.7 2.4c.2-.3.7-.2.7.2.2 2.4 1.3 4.1 2.9 5.6 1.5 1.4 2.7 3.2 2.7 5.6 0 4-3.1 7.2-7 7.2s-7-3.2-7-7.2c0-2.8 1.5-5.2 3.4-6.9.3-.3.8 0 .7.4-.2 1.1.1 2.2.9 2.9-.2-2.7.7-5.5 2.7-7.8Z" />
               </svg>
-            </div>
+            </button>
             <div class="min-w-0">
               <div class="flex items-center gap-1.5 flex-wrap">
                 <span class="text-sm font-semibold text-ink tabular-nums">
@@ -680,6 +723,59 @@ const showScoreBasis = ref(false)
 const showBodyForm = ref(false)
 const submittingBody = ref(false)
 const lightingSpark = ref(false)
+const sparkBurst = ref(false)
+let sparkTimer = null
+
+const SPARK_COLORS = ['#F59E0B', '#FB923C', '#EA580C', '#FBBF24', '#1C8A70', '#FDE047']
+const sparkParticles = Array.from({ length: 14 }, (_, i) => {
+  const angle = (Math.PI * 2 * i) / 14 + (i % 2 === 0 ? 0.12 : -0.12)
+  const dist = 34 + (i % 3) * 14
+  return {
+    id: i,
+    tx: Math.round(Math.cos(angle) * dist),
+    ty: Math.round(Math.sin(angle) * dist) - 6,
+    size: 5 + (i % 3) * 2,
+    color: SPARK_COLORS[i % SPARK_COLORS.length],
+    delay: (i % 4) * 25
+  }
+})
+
+function playSparkChime() {
+  try {
+    const AudioCtx = window.AudioContext || window.webkitAudioContext
+    if (!AudioCtx) return
+    const ctx = new AudioCtx()
+    const notes = [523.25, 659.25, 783.99] // C5 -> E5 -> G5
+    notes.forEach((freq, idx) => {
+      const osc = ctx.createOscillator()
+      const gain = ctx.createGain()
+      osc.type = 'triangle'
+      osc.frequency.value = freq
+      const start = ctx.currentTime + idx * 0.065
+      gain.gain.setValueAtTime(0.001, start)
+      gain.gain.exponentialRampToValueAtTime(0.08, start + 0.02)
+      gain.gain.exponentialRampToValueAtTime(0.0001, start + 0.32)
+      osc.connect(gain)
+      gain.connect(ctx.destination)
+      osc.start(start)
+      osc.stop(start + 0.34)
+    })
+  } catch {
+    // 浏览器禁止自动音频时静默忽略
+  }
+}
+
+function triggerSparkEffect() {
+  if (sparkTimer) clearTimeout(sparkTimer)
+  sparkBurst.value = false
+  requestAnimationFrame(() => {
+    sparkBurst.value = true
+    playSparkChime()
+    sparkTimer = setTimeout(() => {
+      sparkBurst.value = false
+    }, 1100)
+  })
+}
 
 const bodyForm = reactive({
   weight_kg: null,
@@ -916,6 +1012,7 @@ async function handleLightSpark() {
     if (statusData.value) {
       statusData.value.spark = spark
     }
+    triggerSparkEffect()
     feedbackMsg.value = `今日陪伴火花已点亮（连续 ${spark.current_streak} 天）`
   } catch (e) {
     errorMsg.value = e.message
