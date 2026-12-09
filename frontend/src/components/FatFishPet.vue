@@ -81,132 +81,42 @@
         style="animation-duration: 3.6s"
       ></div>
 
-      <!-- 糯米团子小橘猫 SVG（按吸附方向自动水平翻面） -->
+      <!-- 专属金白长毛小猫透明立绘（按吸附方向自动水平翻面） -->
       <div
         class="relative cursor-grab active:cursor-grabbing"
         :class="motionClass"
         :style="{ transform: facingRight ? 'scaleX(1)' : 'scaleX(-1)' }"
       >
-        <svg
-          :class="squishing ? 'fish-pet-squish' : ''"
-          width="86"
-          height="84"
-          viewBox="0 0 200 195"
-          fill="none"
-          xmlns="http://www.w3.org/2000/svg"
-          class="drop-shadow-[0_8px_14px_rgba(120,83,42,0.18)]"
+        <!-- 状态小挂件（浮在小猫耳尖上方） -->
+        <span
+          v-if="petMood === 'spark'"
+          class="pointer-events-none absolute -top-3 left-1/2 -translate-x-1/2 text-base drop-shadow-sm animate-bounce"
+          :style="{ transform: facingRight ? 'translateX(-50%) scaleX(1)' : 'translateX(-50%) scaleX(-1)' }"
         >
-          <!-- 摇摇晃晃的翘尾巴 -->
-          <g class="cat-tail">
-            <path
-              d="M52 142 C24 136, 18 104, 34 94 C44 88, 52 98, 44 108 C38 116, 44 126, 58 130"
-              stroke="#F59E0B"
-              stroke-width="14"
-              stroke-linecap="round"
-              fill="none"
-            />
-            <path
-              d="M52 142 C24 136, 18 104, 34 94 C44 88, 52 98, 44 108"
-              stroke="#451A03"
-              stroke-width="3.8"
-              stroke-linecap="round"
-              fill="none"
-            />
-          </g>
+          🔥
+        </span>
+        <span
+          v-else-if="petMood === 'sleepy'"
+          class="pointer-events-none absolute -top-2 right-0 text-xs font-extrabold text-amber-800/80"
+          :style="{ transform: facingRight ? 'scaleX(1)' : 'scaleX(-1)' }"
+        >
+          Zzz
+        </span>
+        <span
+          v-else-if="petMood === 'stressed'"
+          class="pointer-events-none absolute -top-1 right-1 text-sm"
+          :style="{ transform: facingRight ? 'scaleX(1)' : 'scaleX(-1)' }"
+        >
+          💧
+        </span>
 
-          <!-- 左猫耳 -->
-          <path
-            d="M56 78 L46 32 C45 26, 53 23, 58 27 L90 52 Z"
-            fill="#FDBA74"
-            stroke="#451A03"
-            stroke-width="4.2"
-            stroke-linejoin="round"
-          />
-          <path d="M60 66 L54 39 L78 55 Z" fill="#FBCFE8" />
-
-          <!-- 右猫耳 -->
-          <path
-            d="M144 78 L154 32 C155 26, 147 23, 142 27 L110 52 Z"
-            fill="#FDBA74"
-            stroke="#451A03"
-            stroke-width="4.2"
-            stroke-linejoin="round"
-          />
-          <path d="M140 66 L146 39 L122 55 Z" fill="#FBCFE8" />
-
-          <!-- 圆滚滚糯米团子身体 -->
-          <path
-            d="M42 126 C40 76, 62 46, 100 46 C138 46, 160 76, 158 126 C157 162, 136 172, 100 172 C64 172, 43 162, 42 126 Z"
-            fill="#FFFBF2"
-            stroke="#451A03"
-            stroke-width="4.4"
-            stroke-linejoin="round"
-          />
-
-          <!-- 头顶温柔橘猫花纹 -->
-          <path d="M84 48 C92 46, 108 46, 116 48 C113 62, 87 62, 84 48 Z" fill="#FDBA74" />
-          <path d="M93 48 L95 61 M100 47 L100 63 M107 48 L105 61" stroke="#EA580C" stroke-width="3" stroke-linecap="round" />
-
-          <!-- 脸颊软萌粉红腮红 -->
-          <ellipse cx="66" cy="112" rx="10" ry="5.5" fill="#FDA4AF" fill-opacity="0.65" />
-          <ellipse cx="134" cy="112" rx="10" ry="5.5" fill="#FDA4AF" fill-opacity="0.65" />
-
-          <!-- 小胡须 -->
-          <path d="M36 104 L52 107 M35 115 L51 114" stroke="#78350F" stroke-width="2.6" stroke-linecap="round" />
-          <path d="M164 104 L148 107 M165 115 L149 114" stroke="#78350F" stroke-width="2.6" stroke-linecap="round" />
-
-          <!-- 眼睛（随真实身心状态切换） -->
-          <g v-if="petMood === 'sleepy'">
-            <path d="M68 98 Q77 106 86 98" stroke="#451A03" stroke-width="3.8" stroke-linecap="round" fill="none" />
-            <path d="M114 98 Q123 106 132 98" stroke="#451A03" stroke-width="3.8" stroke-linecap="round" fill="none" />
-            <text x="148" y="64" fill="#78350F" font-size="16" font-weight="800">Zzz</text>
-          </g>
-          <g v-else-if="petMood === 'stressed'">
-            <circle cx="77" cy="98" r="9" fill="#FFFFFF" stroke="#451A03" stroke-width="3.2" />
-            <circle cx="78" cy="98" r="3.5" fill="#451A03" />
-            <circle cx="123" cy="98" r="9" fill="#FFFFFF" stroke="#451A03" stroke-width="3.2" />
-            <circle cx="122" cy="98" r="3.5" fill="#451A03" />
-            <path d="M144 74 C144 66, 152 66, 152 74 C152 78, 148 81, 148 81 C148 81, 144 78, 144 74 Z" fill="#7DD3FC" stroke="#0369A1" stroke-width="2" />
-          </g>
-          <g v-else-if="petMood === 'spark'">
-            <path d="M68 100 Q77 88 86 100" stroke="#451A03" stroke-width="4" stroke-linecap="round" fill="none" />
-            <path d="M114 100 Q123 88 132 100" stroke="#451A03" stroke-width="4" stroke-linecap="round" fill="none" />
-            <!-- 头顶可爱小火花 -->
-            <path
-              d="M95 8 C100 -1, 109 4, 106 17 C113 13, 117 25, 103 32 C90 32, 88 18, 95 8 Z"
-              fill="#F59E0B"
-              stroke="#9A3412"
-              stroke-width="2.4"
-              stroke-linejoin="round"
-            />
-            <path d="M100 16 C103 12, 106 15, 104 24 C100 26, 98 21, 100 16 Z" fill="#FEF08A" />
-          </g>
-          <g v-else>
-            <circle cx="77" cy="98" r="9" fill="#292524" />
-            <circle cx="80" cy="94.5" r="3.4" fill="#FFFFFF" />
-            <circle cx="74" cy="101.5" r="1.5" fill="#FFFFFF" />
-            <circle cx="123" cy="98" r="9" fill="#292524" />
-            <circle cx="126" cy="94.5" r="3.4" fill="#FFFFFF" />
-            <circle cx="120" cy="101.5" r="1.5" fill="#FFFFFF" />
-          </g>
-
-          <!-- 粉嫩小鼻子 + 可爱 ω 猫嘴 -->
-          <path d="M96 108 L104 108 L100 113 Z" fill="#FB7185" />
-          <path
-            d="M89 116 Q94.5 122 100 116 Q105.5 122 111 116"
-            stroke="#451A03"
-            stroke-width="3.2"
-            stroke-linecap="round"
-            stroke-linejoin="round"
-            fill="none"
-          />
-
-          <!-- 两只小揣手肉垫爪爪 -->
-          <ellipse cx="76" cy="158" rx="14" ry="10" fill="#FFFBF2" stroke="#451A03" stroke-width="3.8" />
-          <ellipse cx="124" cy="158" rx="14" ry="10" fill="#FFFBF2" stroke="#451A03" stroke-width="3.8" />
-          <circle cx="76" cy="160" r="3.2" fill="#FDA4AF" />
-          <circle cx="124" cy="160" r="3.2" fill="#FDA4AF" />
-        </svg>
+        <img
+          src="/pet-cat.png"
+          alt="MindMate 陪伴小猫"
+          draggable="false"
+          :class="squishing ? 'fish-pet-squish' : ''"
+          class="w-[92px] h-auto select-none pointer-events-none drop-shadow-[0_8px_16px_rgba(120,83,42,0.22)]"
+        />
       </div>
     </div>
   </div>
