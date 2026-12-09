@@ -81,7 +81,7 @@
         style="animation-duration: 3.6s"
       ></div>
 
-      <!-- 大肥鱼本体 SVG（按吸附方向自动水平翻面） -->
+      <!-- 大肥鱼本体 SVG（Q 版胖蓝鲸手绘描边风，按吸附方向自动水平翻面） -->
       <div
         class="relative cursor-grab active:cursor-grabbing"
         :class="motionClass"
@@ -89,76 +89,136 @@
       >
         <svg
           :class="squishing ? 'fish-pet-squish' : ''"
-          width="88"
-          height="68"
-          viewBox="0 0 220 165"
+          width="96"
+          height="78"
+          viewBox="0 0 240 190"
           fill="none"
           xmlns="http://www.w3.org/2000/svg"
-          class="drop-shadow-[0_6px_14px_rgba(21,111,90,0.22)]"
+          class="drop-shadow-[0_8px_16px_rgba(14,116,144,0.22)]"
         >
           <!-- 浮升小泡泡 -->
-          <circle v-if="petMood !== 'sleepy'" cx="188" cy="54" r="5" fill="#7DD3FC" fill-opacity="0.75" class="fish-bubble" />
-          <circle v-if="petMood !== 'sleepy'" cx="200" cy="36" r="3.5" fill="#A7F3D0" fill-opacity="0.8" class="fish-bubble" style="animation-delay:0.9s" />
+          <g v-if="petMood !== 'sleepy'" class="fish-bubble">
+            <circle cx="204" cy="54" r="6.5" fill="#E0F2FE" stroke="#38BDF8" stroke-width="2" />
+            <circle cx="202" cy="52" r="2" fill="#FFFFFF" />
+            <circle cx="216" cy="34" r="4" fill="#E0F2FE" stroke="#7DD3FC" stroke-width="1.6" />
+          </g>
 
-          <!-- 摇动鱼尾 -->
+          <!-- 圆润小鲸尾 -->
           <g class="fish-tail">
-            <path d="M56 84 C32 56, 14 54, 21 84 C14 114, 32 112, 56 84 Z" fill="#0EA5E9" />
-            <path d="M52 84 C37 68, 27 69, 31 84 C27 99, 37 100, 52 84 Z" fill="#7DD3FC" fill-opacity="0.8" />
+            <path
+              d="M64 108 C42 96, 22 72, 34 62 C44 54, 58 74, 68 92 C58 106, 46 130, 32 126 C20 122, 36 106, 64 108 Z"
+              fill="url(#mmTailGrad)"
+              stroke="#1B4965"
+              stroke-width="4.5"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            />
           </g>
 
-          <!-- 背鳍 -->
-          <path d="M98 38 C112 16, 144 20, 146 42 Z" fill="#156F5A" fill-opacity="0.88" />
+          <!-- 背后小侧鳍 -->
+          <path
+            d="M170 132 C184 142, 186 156, 174 157 C164 158, 158 146, 162 135 Z"
+            fill="#38BDF8"
+            stroke="#1B4965"
+            stroke-width="4"
+            stroke-linejoin="round"
+          />
 
-          <!-- 圆滚滚蓝青大肥鱼身 -->
-          <ellipse cx="122" cy="88" rx="68" ry="52" fill="url(#mmFishGrad)" />
-          <!-- 奶白色圆肚皮 -->
-          <ellipse cx="128" cy="110" rx="48" ry="25" fill="#F6F5F0" fill-opacity="0.92" />
-          <!-- 顶部斑纹 -->
-          <path d="M88 48 C105 42, 123 46, 125 60 C110 68, 92 64, 88 48 Z" fill="#0284C7" fill-opacity="0.35" />
+          <!-- 超圆滚滚 Q 版大肥鱼/小蓝鲸身体轮廓 -->
+          <path
+            d="M62 110 C60 66, 98 34, 146 36 C192 38, 214 68, 212 108 C210 144, 180 158, 134 158 C92 158, 64 140, 62 110 Z"
+            fill="url(#mmWhaleGrad)"
+            stroke="#1B4965"
+            stroke-width="4.8"
+            stroke-linejoin="round"
+          />
 
-          <!-- 粉嫩腮红 -->
-          <ellipse cx="152" cy="96" rx="9" ry="5" fill="#FB7185" fill-opacity="0.42" />
+          <!-- 顶部水润高光 -->
+          <ellipse cx="128" cy="56" rx="28" ry="10" transform="rotate(-10 128 56)" fill="#FFFFFF" fill-opacity="0.38" />
+          <circle cx="164" cy="54" r="4.5" fill="#FFFFFF" fill-opacity="0.45" />
 
-          <!-- 摆动小侧鳍 -->
+          <!-- 奶油白圆肚皮（带温柔波浪纹） -->
+          <path
+            d="M84 128 C108 118, 156 118, 198 128 C186 149, 162 155, 134 155 C108 155, 92 146, 84 128 Z"
+            fill="#FFFDF7"
+          />
+          <path
+            d="M116 135 Q122 141 128 135 M138 137 Q144 143 150 137 M160 135 Q166 141 172 135"
+            stroke="#BAE6FD"
+            stroke-width="2.6"
+            stroke-linecap="round"
+            fill="none"
+          />
+
+          <!-- 前面可爱小短鳍 -->
           <g class="fish-fin">
-            <path d="M118 100 C102 110, 102 128, 120 124 C130 121, 132 108, 118 100 Z" fill="#0EA5E9" />
+            <path
+              d="M126 118 C108 126, 102 146, 116 150 C128 153, 140 138, 136 122 Z"
+              fill="#60A5FA"
+              stroke="#1B4965"
+              stroke-width="4.2"
+              stroke-linejoin="round"
+            />
           </g>
 
-          <!-- 眼睛（随真实身心状态变化） -->
+          <!-- 粉嫩圆腮红 -->
+          <ellipse cx="164" cy="112" rx="11" ry="6.5" fill="#FDA4AF" fill-opacity="0.65" />
+
+          <!-- 眼睛（按真实状态切换） -->
           <g v-if="petMood === 'sleepy'">
-            <path d="M152 79 Q160 85 168 79" stroke="#1B201E" stroke-width="3.2" stroke-linecap="round" fill="none" />
-            <text x="174" y="54" fill="#5E6863" font-size="16" font-weight="700">Zzz</text>
+            <path d="M168 95 Q178 103 188 95" stroke="#1B4965" stroke-width="4.2" stroke-linecap="round" fill="none" />
+            <text x="192" y="64" fill="#1B4965" font-size="18" font-weight="800">Zzz</text>
           </g>
           <g v-else-if="petMood === 'stressed'">
-            <circle cx="160" cy="78" r="8.5" fill="#FFFFFF" stroke="#1B201E" stroke-width="2.2" />
-            <circle cx="161" cy="78" r="3" fill="#1B201E" />
-            <path d="M144 60 C144 53, 151 53, 151 60 C151 63, 147.5 66, 147.5 66 C147.5 66, 144 63, 144 60 Z" fill="#38BDF8" />
+            <circle cx="178" cy="95" r="10.5" fill="#FFFFFF" stroke="#1B4965" stroke-width="3.5" />
+            <circle cx="179" cy="95" r="4" fill="#1B4965" />
+            <path d="M156 72 C156 63, 165 63, 165 72 C165 76, 160.5 80, 160.5 80 C160.5 80, 156 76, 156 72 Z" fill="#7DD3FC" stroke="#1B4965" stroke-width="2.2" />
           </g>
           <g v-else-if="petMood === 'spark'">
-            <path d="M153 80 Q160 70 167 80" stroke="#1B201E" stroke-width="3.4" stroke-linecap="round" fill="none" />
-            <path d="M124 8 C129 0, 138 5, 135 16 C141 13, 145 23, 133 30 C122 30, 119 18, 124 8 Z" fill="#F59E0B" />
-            <path d="M129 15 C132 11, 136 14, 134 23 C129 25, 127 20, 129 15 Z" fill="#FEF08A" />
+            <path d="M168 97 Q178 85 188 97" stroke="#1B4965" stroke-width="4.4" stroke-linecap="round" fill="none" />
+            <!-- 头顶可爱小火花 -->
+            <path
+              d="M142 10 C148 0, 158 6, 155 19 C162 15, 166 27, 152 34 C139 34, 136 20, 142 10 Z"
+              fill="#F59E0B"
+              stroke="#9A3412"
+              stroke-width="2.5"
+              stroke-linejoin="round"
+            />
+            <path d="M148 18 C151 13, 155 17, 153 27 C148 29, 146 23, 148 18 Z" fill="#FEF08A" />
           </g>
           <g v-else>
-            <circle cx="160" cy="78" r="7.5" fill="#1B201E" />
-            <circle cx="162.5" cy="75.5" r="2.6" fill="#FFFFFF" />
-            <circle cx="158" cy="80.5" r="1.2" fill="#FFFFFF" />
+            <circle cx="178" cy="95" r="10" fill="#1B4965" />
+            <circle cx="181.5" cy="91" r="3.8" fill="#FFFFFF" />
+            <circle cx="174.5" cy="99" r="1.8" fill="#FFFFFF" />
           </g>
 
-          <!-- 微笑嘴巴 -->
+          <!-- 可爱小猫嘴/微笑 -->
           <path
-            :d="petMood === 'stressed' ? 'M175 93 Q180 88 185 93' : 'M174 90 Q181 97 186 90'"
-            stroke="#105746"
-            stroke-width="2.8"
+            v-if="petMood === 'stressed'"
+            d="M190 112 Q196 107 202 112"
+            stroke="#1B4965"
+            stroke-width="3.4"
+            stroke-linecap="round"
+            fill="none"
+          />
+          <path
+            v-else
+            d="M188 109 Q195 117 201 110"
+            stroke="#1B4965"
+            stroke-width="3.6"
             stroke-linecap="round"
             fill="none"
           />
 
           <defs>
-            <linearGradient id="mmFishGrad" x1="58" y1="36" x2="186" y2="140" gradientUnits="userSpaceOnUse">
-              <stop offset="0%" stop-color="#1C8A70" />
-              <stop offset="52%" stop-color="#38BDF8" />
-              <stop offset="100%" stop-color="#BAE6FD" />
+            <linearGradient id="mmWhaleGrad" x1="72" y1="36" x2="196" y2="152" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stop-color="#60A5FA" />
+              <stop offset="55%" stop-color="#38BDF8" />
+              <stop offset="100%" stop-color="#7DD3FC" />
+            </linearGradient>
+            <linearGradient id="mmTailGrad" x1="24" y1="62" x2="66" y2="126" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stop-color="#3B82F6" />
+              <stop offset="100%" stop-color="#38BDF8" />
             </linearGradient>
           </defs>
         </svg>
