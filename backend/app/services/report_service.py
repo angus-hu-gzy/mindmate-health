@@ -95,6 +95,54 @@ def build_weekly_report(
 
     real_days = len({m.metric_date for m in real_metrics})
     has_real_any = bool(real_metrics or real_activities or real_checkins)
+    shifted_to_latest_real = False
+
+    # 若当前窗口无真实记录，检查历史是否有真实导入数据；若有则自动锚定到最近真实数据日期（如佳明历史导出包）
+    if not has_real_any:
+        latest_real_metric = (
+            db.query(WearableMetric)
+            .filter(WearableMetric.user_id == user.id, WearableMetric.is_demo.is_(False))
+            .order_by(WearableMetric.metric_date.desc())
+            .first()
+        )
+        if latest_real_metric is not None:
+            end_date = latest_real_metric.metric_date
+            start_date = end_date - timedelta(days=days - 1)
+            start_utc = datetime.combine(start_date, time.min, tzinfo=tz).astimezone(timezone.utc)
+            end_utc = datetime.combine(end_date + timedelta(days=1), time.min, tzinfo=tz).astimezone(timezone.utc)
+            real_metrics = (
+                db.query(WearableMetric)
+                .filter(
+                    WearableMetric.user_id == user.id,
+                    WearableMetric.is_demo.is_(False),
+                    WearableMetric.metric_date >= start_date,
+                    WearableMetric.metric_date <= end_date,
+                )
+                .all()
+            )
+            real_activities = (
+                db.query(Activity)
+                .filter(
+                    Activity.user_id == user.id,
+                    Activity.is_demo.is_(False),
+                    Activity.started_at >= start_utc,
+                    Activity.started_at < end_utc,
+                )
+                .all()
+            )
+            real_checkins = (
+                db.query(MoodCheckin)
+                .filter(
+                    MoodCheckin.user_id == user.id,
+                    MoodCheckin.is_demo.is_(False),
+                    MoodCheckin.checked_at >= start_utc,
+                    MoodCheckin.checked_at < end_utc,
+                )
+                .all()
+            )
+            real_days = len({m.metric_date for m in real_metrics})
+            has_real_any = bool(real_metrics or real_activities or real_checkins)
+            shifted_to_latest_real = has_real_any
 
     use_demo = False
     if include_demo is True:
@@ -319,6 +367,8 @@ def build_weekly_report(
 
     if is_demo_data:
         data_notice = "当前报告展示的是体验演示数据（is_demo=True），导入真实 Garmin 数据或手动打卡后将自动切换为真实报告。"
+    elif has_real_any and shifted_to_latest_real:
+        data_notice = f"近期暂无新同步记录，已自动定位至最近有真实数据的 {days} 天窗口（{start_date} ~ {end_date}，含 {real_days} 天穿戴指标、{len(activities)} 次活动）；仅供参考，不构成医疗诊断。"
     elif has_real_any:
         data_notice = f"基于你近 {days} 天的真实记录生成（含 {real_days} 天穿戴指标、{len(checkins)} 次主观打卡、{len(activities)} 次活动）；仅供参考，不构成医疗诊断。"
     else:
