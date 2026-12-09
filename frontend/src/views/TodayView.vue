@@ -34,6 +34,86 @@
     </div>
 
     <template v-else>
+      <!-- 0. 温柔陪伴火花（续火花签到） -->
+      <div
+        v-if="statusData?.spark"
+        class="rounded-3xl bg-surface p-4 shadow-soft border border-line space-y-3"
+      >
+        <div class="flex items-center justify-between gap-3">
+          <div class="flex items-center gap-3 min-w-0">
+            <div
+              class="w-10 h-10 rounded-2xl flex items-center justify-center shrink-0 transition"
+              :class="statusData.spark.lit_today ? 'bg-warm-100 text-warm-600' : 'bg-canvas text-ink-subtle'"
+            >
+              <svg class="w-5 h-5" viewBox="0 0 24 24" fill="currentColor">
+                <path d="M12.7 2.4c.2-.3.7-.2.7.2.2 2.4 1.3 4.1 2.9 5.6 1.5 1.4 2.7 3.2 2.7 5.6 0 4-3.1 7.2-7 7.2s-7-3.2-7-7.2c0-2.8 1.5-5.2 3.4-6.9.3-.3.8 0 .7.4-.2 1.1.1 2.2.9 2.9-.2-2.7.7-5.5 2.7-7.8Z" />
+              </svg>
+            </div>
+            <div class="min-w-0">
+              <div class="flex items-center gap-1.5 flex-wrap">
+                <span class="text-sm font-semibold text-ink tabular-nums">
+                  陪伴火花 · 连续 {{ statusData.spark.current_streak }} 天
+                </span>
+                <span class="px-2 py-0.5 rounded-full text-[10px] font-medium bg-warm-50 text-warm-700 border border-warm-100">
+                  {{ statusData.spark.stage_label }}
+                </span>
+              </div>
+              <p class="text-[11px] text-ink-muted truncate mt-0.5">
+                {{ statusData.spark.encouragement }}
+              </p>
+            </div>
+          </div>
+
+          <button
+            @click="handleLightSpark"
+            :disabled="statusData.spark.lit_today || lightingSpark"
+            class="shrink-0 rounded-full px-3.5 py-2 text-xs font-medium transition"
+            :class="
+              statusData.spark.lit_today
+                ? 'bg-brand-50 text-brand-700 border border-brand-200/70'
+                : 'bg-warm-600 text-white hover:bg-warm-700 shadow-soft'
+            "
+          >
+            {{ statusData.spark.lit_today ? '今日已续 ✓' : (lightingSpark ? '点亮中...' : '点亮火花') }}
+          </button>
+        </div>
+
+        <!-- 近 7 日火花点阵 + 缓冲保护提示 -->
+        <div class="flex items-center justify-between gap-2 pt-1 border-t border-line/60">
+          <div class="flex items-center gap-2">
+            <div
+              v-for="day in statusData.spark.recent_7d"
+              :key="day.date"
+              class="flex flex-col items-center gap-1"
+            >
+              <span
+                class="w-6 h-6 rounded-full flex items-center justify-center text-[10px] font-medium transition"
+                :class="
+                  day.lit
+                    ? 'bg-warm-600 text-white'
+                    : day.bridged_by_shield
+                      ? 'bg-brand-50 text-brand-700 border border-brand-200'
+                      : day.is_today
+                        ? 'bg-canvas border-2 border-dashed border-warm-600/60 text-warm-700'
+                        : 'bg-canvas text-ink-subtle'
+                "
+                :title="day.date"
+              >
+                {{ day.lit ? '✓' : (day.bridged_by_shield ? '盾' : day.weekday_label) }}
+              </span>
+              <span class="text-[9px] text-ink-subtle">{{ day.is_today ? '今日' : `周${day.weekday_label}` }}</span>
+            </div>
+          </div>
+
+          <div class="text-right text-[10px] text-ink-subtle shrink-0 tabular-nums">
+            <div>累计 {{ statusData.spark.total_lit_days }} 天</div>
+            <div v-if="statusData.spark.shields_available > 0" class="text-brand-700 font-medium">
+              缓冲保护 ×{{ statusData.spark.shields_available }}
+            </div>
+          </div>
+        </div>
+      </div>
+
       <!-- 1. 今日状态 Hero 焦点区 -->
       <div class="rounded-3xl bg-surface p-5 shadow-soft border border-line space-y-4">
         <div class="flex items-start justify-between gap-3">
@@ -599,6 +679,7 @@ const showActivityForm = ref(false)
 const showScoreBasis = ref(false)
 const showBodyForm = ref(false)
 const submittingBody = ref(false)
+const lightingSpark = ref(false)
 
 const bodyForm = reactive({
   weight_kg: null,
@@ -824,6 +905,24 @@ const sampleChartOption = computed(() => {
     ]
   }
 })
+
+async function handleLightSpark() {
+  if (lightingSpark.value) return
+  lightingSpark.value = true
+  errorMsg.value = ''
+  feedbackMsg.value = ''
+  try {
+    const spark = await apiRequest('/spark/checkin', { method: 'POST' })
+    if (statusData.value) {
+      statusData.value.spark = spark
+    }
+    feedbackMsg.value = `今日陪伴火花已点亮（连续 ${spark.current_streak} 天）`
+  } catch (e) {
+    errorMsg.value = e.message
+  } finally {
+    lightingSpark.value = false
+  }
+}
 
 async function loadTodayStatus() {
   if (!getAuthToken()) {

@@ -77,6 +77,7 @@ def build_weekly_report(
         .filter(
             Activity.user_id == user.id,
             Activity.is_demo.is_(False),
+            Activity.activity_type != "spark_checkin",
             Activity.started_at >= start_utc,
             Activity.started_at < end_utc,
         )

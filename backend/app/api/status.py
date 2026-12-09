@@ -13,10 +13,12 @@ from app.schemas.health import (
     BodyMeasurementResponse,
     MoodCheckinCreateRequest,
     MoodCheckinResponse,
+    SparkSummaryResponse,
     TodayStatusResponse,
 )
 from app.services.health_service import (
     get_today_status,
+    light_today_spark,
     list_body_measurements,
     record_body_measurement,
     record_manual_activity,
@@ -110,3 +112,12 @@ def read_body_measurements(
 ):
     """查看当前用户按实测时间排序的体重与体脂历史记录。"""
     return list_body_measurements(db, current_user.id, limit=limit)
+
+
+@router.post("/spark/checkin", response_model=SparkSummaryResponse)
+def spark_checkin(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """一键点亮今日陪伴火花（按用户本地日期幂等）。"""
+    return light_today_spark(db, current_user.id, current_user.timezone)

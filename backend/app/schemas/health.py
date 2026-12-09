@@ -176,6 +176,25 @@ class WellnessScoreSummary(BaseModel):
     dimensions: list[WellnessDimensionScore] = Field(default_factory=list)
 
 
+class SparkDayItem(BaseModel):
+    date: date
+    weekday_label: str
+    lit: bool
+    is_today: bool = False
+    bridged_by_shield: bool = False
+
+
+class SparkSummaryResponse(BaseModel):
+    current_streak: int
+    longest_streak: int
+    lit_today: bool
+    shields_available: int
+    total_lit_days: int
+    stage_label: str
+    encouragement: str
+    recent_7d: list[SparkDayItem] = Field(default_factory=list)
+
+
 class TodayStatusResponse(BaseModel):
     target_date: date
     completeness: CompletenessSummary
@@ -187,6 +206,7 @@ class TodayStatusResponse(BaseModel):
     has_demo_data: bool
     wellness_score: WellnessScoreSummary | None = None
     latest_body_measurement: BodyMeasurementResponse | None = None
+    spark: SparkSummaryResponse | None = None
 
 
 class DemoSeedResponse(BaseModel):

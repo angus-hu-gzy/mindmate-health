@@ -340,3 +340,30 @@ def test_feedback_learning_loop_and_report_evaluation_metrics(test_env, monkeypa
     assert em["acceptance_rate_pct"] == 33.3
     assert em["actions_completed_count"] >= 2
     assert em["feedback_count"] >= 2
+
+
+def test_daily_spark_streak_and_idempotent_checkin(test_env):
+    client = test_env["client"]
+    headers = _register_and_headers(client, "spark_user")
+
+    # 1. 初始未点亮
+    s0 = client.get("/api/v1/status/today", headers=headers).json()["spark"]
+    assert s0["lit_today"] is False
+    assert s0["current_streak"] == 0
+    assert len(s0["recent_7d"]) == 7
+
+    # 2. 点亮今日火花，重复点亮保持幂等且不污染今日活动时间线
+    sp1 = client.post("/api/v1/spark/checkin", headers=headers)
+    assert sp1.status_code == 200
+    assert sp1.json()["lit_today"] is True
+    assert sp1.json()["current_streak"] == 1
+    assert sp1.json()["total_lit_days"] == 1
+
+    sp2 = client.post("/api/v1/spark/checkin", headers=headers)
+    assert sp2.status_code == 200
+    assert sp2.json()["current_streak"] == 1
+    assert sp2.json()["total_lit_days"] == 1
+
+    today_after = client.get("/api/v1/status/today", headers=headers).json()
+    assert today_after["spark"]["lit_today"] is True
+    assert all(a["activity_type"] != "spark_checkin" for a in today_after["timeline_activities"])

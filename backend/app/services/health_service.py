@@ -8,6 +8,7 @@ import pandas as pd
 from sqlalchemy.orm import Session
 
 from app.core.completeness import evaluate_data_completeness
+from app.models.coaching import ActionRecord
 from app.models.health import (
     Activity,
     DataImportBatch,
@@ -25,6 +26,8 @@ from app.schemas.health import (
     DemoClearResponse,
     DemoSeedResponse,
     MoodCheckinCreateRequest,
+    SparkDayItem,
+    SparkSummaryResponse,
     TodayStatusResponse,
     WellnessDimensionScore,
     WellnessScoreSummary,
@@ -318,6 +321,7 @@ def get_today_status(
 
     wellness_score = _compute_wellness_score(latest_metric, mood_checkins, timeline_activities)
     latest_body = _get_latest_body_measurement(db, user_id)
+    spark = compute_spark_summary(db, user_id, target, timezone_name)
 
     return TodayStatusResponse(
         target_date=target,
@@ -325,11 +329,12 @@ def get_today_status(
         latest_metric=latest_metric,
         recent_samples=recent_samples,
         baseline_7d=baseline_7d,
-        timeline_activities=timeline_activities,
+        timeline_activities=[a for a in timeline_activities if a.activity_type != "spark_checkin"],
         mood_checkins=mood_checkins,
         has_demo_data=has_demo_data,
         wellness_score=wellness_score,
         latest_body_measurement=latest_body,
+        spark=spark,
     )
 
 
@@ -556,6 +561,176 @@ def list_body_measurements(db: Session, user_id: str, limit: int = 20) -> list[B
 def _get_latest_body_measurement(db: Session, user_id: str) -> BodyMeasurementResponse | None:
     items = list_body_measurements(db, user_id, limit=1)
     return items[0] if items else None
+
+
+WEEKDAY_CN = ["一", "二", "三", "四", "五", "六", "日"]
+
+
+def _as_utc_dt(dt: datetime) -> datetime:
+    return dt.replace(tzinfo=timezone.utc) if dt.tzinfo is None else dt.astimezone(timezone.utc)
+
+
+def compute_spark_summary(
+    db: Session,
+    user_id: str,
+    target_date: date | None = None,
+    timezone_name: str = "UTC",
+) -> SparkSummaryResponse:
+    """
+    计算用户的「温柔陪伴火花」连续天数：
+    - 当天完成任意真实主观打卡、真实活动/火花签到、或兴趣/建议行动即视为点亮当天火花；
+    - 累计每满 3 天攒 1 次缓冲（最多 2 次），偶尔漏签 1 天可温柔续接，减少断签焦虑。
+    """
+    try:
+        local_tz = ZoneInfo(timezone_name)
+    except (ZoneInfoNotFoundError, TypeError):
+        local_tz = timezone.utc
+    today = target_date or datetime.now(local_tz).date()
+
+    lit_dates: set[date] = set()
+
+    for (checked_at,) in (
+        db.query(MoodCheckin.checked_at)
+        .filter(MoodCheckin.user_id == user_id, MoodCheckin.is_demo.is_(False))
+        .all()
+    ):
+        if checked_at:
+            lit_dates.add(_as_utc_dt(checked_at).astimezone(local_tz).date())
+
+    for (started_at,) in (
+        db.query(Activity.started_at)
+        .filter(Activity.user_id == user_id, Activity.is_demo.is_(False))
+        .all()
+    ):
+        if started_at:
+            lit_dates.add(_as_utc_dt(started_at).astimezone(local_tz).date())
+
+    for (completed_at,) in (
+        db.query(ActionRecord.completed_at)
+        .filter(ActionRecord.user_id == user_id, ActionRecord.completed_at.is_not(None))
+        .all()
+    ):
+        if completed_at:
+            lit_dates.add(_as_utc_dt(completed_at).astimezone(local_tz).date())
+
+    lit_dates = {d for d in lit_dates if d <= today}
+    total_lit = len(lit_dates)
+    lit_today = today in lit_dates
+    shields_earned = min(2, total_lit // 3)
+
+    # 计算当前连签（若今天未点亮，仍从昨天回溯保留待续状态；允许最多 1 次单日缓冲桥接）
+    bridged_dates: set[date] = set()
+    shields_left = shields_earned
+    current_streak = 0
+    cursor = today if lit_today else (today - timedelta(days=1))
+    while True:
+        if cursor in lit_dates:
+            current_streak += 1
+            cursor -= timedelta(days=1)
+        elif shields_left > 0 and (cursor - timedelta(days=1)) in lit_dates:
+            shields_left -= 1
+            bridged_dates.add(cursor)
+            cursor -= timedelta(days=1)
+        else:
+            break
+
+    # 计算历史最长连签（不含缓冲的纯连续天数）
+    longest_streak = 0
+    if lit_dates:
+        sorted_days = sorted(lit_dates)
+        run = 1
+        longest_streak = 1
+        for prev_d, curr_d in zip(sorted_days, sorted_days[1:]):
+            if (curr_d - prev_d).days == 1:
+                run += 1
+                longest_streak = max(longest_streak, run)
+            else:
+                run = 1
+    longest_streak = max(longest_streak, current_streak)
+
+    recent_7d = []
+    for offset in range(6, -1, -1):
+        d = today - timedelta(days=offset)
+        recent_7d.append(
+            SparkDayItem(
+                date=d,
+                weekday_label=WEEKDAY_CN[d.weekday()],
+                lit=d in lit_dates,
+                is_today=(d == today),
+                bridged_by_shield=(d in bridged_dates),
+            )
+        )
+
+    if current_streak >= 14:
+        stage_label = "长明暖光"
+    elif current_streak >= 7:
+        stage_label = "稳步同行"
+    elif current_streak >= 3:
+        stage_label = "火苗渐旺"
+    elif current_streak >= 1:
+        stage_label = "微光初燃"
+    else:
+        stage_label = "等待点亮"
+
+    if lit_today:
+        encouragement = (
+            f"今天的陪伴火花已点亮，已连续照顾自己 {current_streak} 天。"
+            if current_streak >= 2
+            else "今天的陪伴火花已点亮，迈出了轻松的一步。"
+        )
+    elif current_streak > 0:
+        encouragement = f"已有 {current_streak} 天陪伴火花，点一下或做次 5 秒打卡即可续上今天。"
+    else:
+        encouragement = "点一下「点亮今日火花」，或记录任意一次感受/活动，开启你的陪伴记录。"
+
+    return SparkSummaryResponse(
+        current_streak=current_streak,
+        longest_streak=longest_streak,
+        lit_today=lit_today,
+        shields_available=shields_left,
+        total_lit_days=total_lit,
+        stage_label=stage_label,
+        encouragement=encouragement,
+        recent_7d=recent_7d,
+    )
+
+
+def light_today_spark(
+    db: Session,
+    user_id: str,
+    timezone_name: str = "UTC",
+) -> SparkSummaryResponse:
+    """一键点亮今日陪伴火花（按用户本地日期幂等，不扭曲情绪或运动统计）。"""
+    try:
+        local_tz = ZoneInfo(timezone_name)
+    except (ZoneInfoNotFoundError, TypeError):
+        local_tz = timezone.utc
+    now = _utc_now()
+    today = now.astimezone(local_tz).date()
+    idem_key = f"spark-{today.isoformat()}"
+
+    existing = (
+        db.query(Activity)
+        .filter(Activity.user_id == user_id, Activity.idempotency_key == idem_key)
+        .first()
+    )
+    if existing is None:
+        db.add(
+            Activity(
+                user_id=user_id,
+                idempotency_key=idem_key,
+                activity_type="spark_checkin",
+                title="点亮今日陪伴火花",
+                started_at=now,
+                duration_minutes=1,
+                source="manual",
+                is_demo=False,
+                measured_at=now,
+                synced_at=now,
+            )
+        )
+        db.commit()
+    return compute_spark_summary(db, user_id, today, timezone_name)
 
 
 def clear_demo_data(db: Session, user_id: str) -> DemoClearResponse:
