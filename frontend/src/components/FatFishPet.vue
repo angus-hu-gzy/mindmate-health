@@ -11,15 +11,29 @@
       <span>小猫</span>
     </button>
 
+    <!-- 散步/跟随留下的淡出小猫爪印轨迹 -->
+    <span
+      v-for="paw in pawPrints"
+      :key="paw.id"
+      class="pointer-events-none fixed text-xs cat-paw-fade z-30"
+      :style="{
+        left: `${paw.x}px`,
+        top: `${paw.y}px`,
+        transform: `rotate(${paw.rot}deg)`
+      }"
+    >
+      🐾
+    </span>
+
     <!-- 展开态：支持散步/跟随/待命、拖拽吸附、分部位戳戳与摸头、投喂冻干、滚轮缩放 -->
     <div
-      v-else
+      v-if="!minimized"
       ref="petRef"
       class="pointer-events-auto fixed select-none touch-none"
       :style="{
         left: `${pos.x}px`,
         top: `${pos.y}px`,
-        transition: dragging || moveMode === 'follow' ? 'none' : 'left 0.45s cubic-bezier(0.22,1,0.36,1), top 0.45s cubic-bezier(0.22,1,0.36,1)'
+        transition: dragging || moveMode === 'follow' ? 'none' : 'left 1.15s ease-in-out, top 1.15s ease-in-out'
       }"
       @pointerdown="onPointerDown"
       @pointermove="onPointerMove"
@@ -161,6 +175,12 @@
           :class="actionAnimClass"
           class="w-[92px] h-auto select-none pointer-events-none drop-shadow-[0_8px_16px_rgba(120,83,42,0.22)]"
         />
+
+        <!-- 脚底同步动态阴影（迈步跳起时缩小，落地时变宽） -->
+        <div
+          class="mx-auto -mt-1.5 h-2 rounded-full bg-amber-950/15 blur-[2px] transition-all"
+          :class="isWalking ? 'w-11 cat-shadow-step' : 'w-14'"
+        ></div>
       </div>
     </div>
   </div>
@@ -187,13 +207,15 @@ const bubbleText = ref('')
 const thoughtText = ref('')
 const petMood = ref('calm')
 const moveMode = ref('rest')
-const actionAnim = ref('') // 'petpet' | 'squish' | 'chew' | 'walk' | ''
+const isWalking = ref(false)
+const actionAnim = ref('') // 'petpet' | 'squish' | 'chew' | ''
 const scale = ref(1.0)
 
 const latestBattery = ref(null)
 const latestStress = ref(null)
 const pokeCount = ref(0)
 const floatingEffects = ref([])
+const pawPrints = ref([])
 
 const pos = reactive({ x: 16, y: 420 })
 const facingRight = ref(true)
@@ -202,9 +224,12 @@ let dragStart = { px: 0, py: 0, ox: 0, oy: 0, moved: false, relY: 0.5 }
 let bubbleTimer = null
 let animTimer = null
 let wanderTimer = null
+let walkStopTimer = null
+let pawTimer = null
 let followRaf = null
 let pointerTarget = { x: 0, y: 0, active: false }
 let fxSeq = 0
+let lastPawAt = 0
 let petAudio = null
 let petAudioUrl = ''
 
@@ -230,7 +255,7 @@ const defaultStatusLine = computed(() => {
 })
 
 const motionClass = computed(() => {
-  if (moveMode.value === 'wander' || moveMode.value === 'follow') return 'cat-walk-bob'
+  if (isWalking.value) return 'cat-trot-gait'
   if (petMood.value === 'sleepy') return 'fish-sleep-bob'
   if (petMood.value === 'stressed') return 'fish-puff-bob'
   return 'fish-normal-bob'
@@ -293,10 +318,36 @@ function closeBubble() {
   thoughtText.value = ''
 }
 
+function spawnPawPrint() {
+  const now = Date.now()
+  if (now - lastPawAt < 280) return
+  lastPawAt = now
+  const id = ++fxSeq
+  const rot = (facingRight.value ? 18 : -18) + Math.round((Math.random() - 0.5) * 20)
+  pawPrints.value.push({
+    id,
+    x: Math.round(pos.x + 36 + (Math.random() - 0.5) * 14),
+    y: Math.round(pos.y + 82 + (Math.random() - 0.5) * 8),
+    rot
+  })
+  setTimeout(() => {
+    pawPrints.value = pawPrints.value.filter((p) => p.id !== id)
+  }, 1100)
+}
+
 function stopMovementLoops() {
+  isWalking.value = false
   if (wanderTimer) {
     clearInterval(wanderTimer)
     wanderTimer = null
+  }
+  if (walkStopTimer) {
+    clearTimeout(walkStopTimer)
+    walkStopTimer = null
+  }
+  if (pawTimer) {
+    clearInterval(pawTimer)
+    pawTimer = null
   }
   if (followRaf) {
     cancelAnimationFrame(followRaf)
@@ -304,20 +355,37 @@ function stopMovementLoops() {
   }
 }
 
+function doOneWanderStep() {
+  if (dragging.value || menuOpen.value || breathing.value || minimized.value) return
+  const vw = window.innerWidth || 400
+  const vh = window.innerHeight || 720
+  const stepX = (Math.random() > 0.5 ? 1 : -1) * (80 + Math.random() * 110)
+  const stepY = (Math.random() - 0.5) * 60
+  const nextX = Math.max(10, Math.min(vw - 104, pos.x + stepX))
+  const nextY = Math.max(76, Math.min(vh - 148, pos.y + stepY))
+  facingRight.value = nextX >= pos.x
+  isWalking.value = true
+  pos.x = nextX
+  pos.y = nextY
+  spawnPawPrint()
+  if (pawTimer) clearInterval(pawTimer)
+  pawTimer = setInterval(() => {
+    if (isWalking.value) spawnPawPrint()
+  }, 300)
+  if (walkStopTimer) clearTimeout(walkStopTimer)
+  walkStopTimer = setTimeout(() => {
+    isWalking.value = false
+    if (pawTimer) {
+      clearInterval(pawTimer)
+      pawTimer = null
+    }
+  }, 1180)
+}
+
 function startWanderLoop() {
   stopMovementLoops()
-  wanderTimer = setInterval(() => {
-    if (dragging.value || menuOpen.value || breathing.value || minimized.value) return
-    const vw = window.innerWidth || 400
-    const vh = window.innerHeight || 720
-    const stepX = (Math.random() - 0.5) * 160
-    const stepY = (Math.random() - 0.5) * 60
-    const nextX = Math.max(10, Math.min(vw - 104, pos.x + stepX))
-    const nextY = Math.max(76, Math.min(vh - 148, pos.y + stepY))
-    facingRight.value = nextX >= pos.x
-    pos.x = nextX
-    pos.y = nextY
-  }, 3200)
+  doOneWanderStep()
+  wanderTimer = setInterval(doOneWanderStep, 3000)
 }
 
 function startFollowLoop() {
@@ -330,13 +398,18 @@ function startFollowLoop() {
       const dx = targetX - pos.x
       const dy = targetY - pos.y
       const dist = Math.hypot(dx, dy)
-      // 保持 72px 舒适距离，不挡住用户点击
       if (dist > 72) {
-        const speed = Math.min(4.2, dist * 0.045)
+        isWalking.value = true
+        const speed = Math.min(4.4, dist * 0.048)
         pos.x += (dx / dist) * speed
         pos.y += (dy / dist) * speed
         facingRight.value = dx >= 0
+        spawnPawPrint()
+      } else {
+        isWalking.value = false
       }
+    } else {
+      isWalking.value = false
     }
     followRaf = requestAnimationFrame(tick)
   }
@@ -546,9 +619,20 @@ onBeforeUnmount(() => {
   0%, 100% { transform: translateY(0px); }
   50% { transform: translateY(-4px); }
 }
-@keyframes mm-cat-walk {
-  0%, 100% { transform: translateY(0px) rotate(-2deg); }
-  50% { transform: translateY(-6px) rotate(2deg); }
+@keyframes mm-cat-trot {
+  0%   { transform: translateY(0px) rotate(-6deg) scale(1.04, 0.96); }
+  25%  { transform: translateY(-10px) rotate(0deg) scale(0.97, 1.05); }
+  50%  { transform: translateY(0px) rotate(6deg) scale(1.04, 0.96); }
+  75%  { transform: translateY(-10px) rotate(0deg) scale(0.97, 1.05); }
+  100% { transform: translateY(0px) rotate(-6deg) scale(1.04, 0.96); }
+}
+@keyframes mm-shadow-step {
+  0%, 50%, 100% { transform: scaleX(1.1); opacity: 0.3; }
+  25%, 75% { transform: scaleX(0.72); opacity: 0.14; }
+}
+@keyframes mm-paw-fade {
+  0% { opacity: 0.7; transform: scale(0.9); }
+  100% { opacity: 0; transform: scale(0.65) translateY(-4px); }
 }
 @keyframes mm-fish-sleep {
   0%, 100% { transform: translateY(2px) rotate(2deg); }
@@ -588,7 +672,9 @@ onBeforeUnmount(() => {
   100% { transform: translate(-50%, 24px) scale(0.45) rotate(12deg); opacity: 0; }
 }
 .fish-normal-bob { animation: mm-fish-bob 2.8s ease-in-out infinite; }
-.cat-walk-bob { animation: mm-cat-walk 0.65s ease-in-out infinite; }
+.cat-trot-gait { animation: mm-cat-trot 0.56s ease-in-out infinite; }
+.cat-shadow-step { animation: mm-shadow-step 0.56s ease-in-out infinite; }
+.cat-paw-fade { animation: mm-paw-fade 1.1s ease-out forwards; }
 .fish-sleep-bob { animation: mm-fish-sleep 4s ease-in-out infinite; }
 .fish-puff-bob { animation: mm-fish-puff 1.6s ease-in-out infinite; }
 .fish-pet-squish { animation: mm-fish-squish 0.5s cubic-bezier(0.22, 1, 0.36, 1); }
