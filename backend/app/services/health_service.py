@@ -374,9 +374,11 @@ def _compute_wellness_score(
     else:
         raw_dims.append({"key": "physiology", "label": "生理电量与压力", "base": 25, "score": None, "available": False, "basis": "暂无电量或压力记录（未参与计分）"})
 
-    # 3. 主观精力与心情校准 (30%)
-    if mood_checkins:
-        latest_c = mood_checkins[0]
+    # 3. 主观精力与心情校准 (30%)：优先采用真实打卡，避免演示记录污染真实评分
+    real_checkins = [c for c in mood_checkins if not c.is_demo]
+    chosen_checkin = real_checkins[0] if real_checkins else (mood_checkins[0] if mood_checkins else None)
+    if chosen_checkin is not None:
+        latest_c = chosen_checkin
         c_parts = [latest_c.energy_level * 20, latest_c.mood_valence * 20]
         c_basis = f"最近打卡精力 {latest_c.energy_level}/5、心情 {latest_c.mood_valence}/5"
         if latest_c.stress_feeling is not None:
@@ -424,7 +426,7 @@ def _compute_wellness_score(
 
     is_demo_based = bool(
         (latest_metric is not None and latest_metric.is_demo)
-        or (mood_checkins and mood_checkins[0].is_demo)
+        or (chosen_checkin is not None and chosen_checkin.is_demo)
     )
 
     if len(avail) < 2 or avail_weight_sum == 0:

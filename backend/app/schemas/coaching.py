@@ -57,6 +57,10 @@ class RecommendationResponse(BaseModel):
     is_fallback: bool
 
 
+class RecommendationGenerateRequest(BaseModel):
+    available_minutes: int | None = Field(default=None, ge=5, le=120)
+
+
 class RecommendationDecisionRequest(BaseModel):
     decision: Literal["accepted", "modified", "rejected"]
     suggestion_index: int | None = Field(default=None, ge=0, le=4)

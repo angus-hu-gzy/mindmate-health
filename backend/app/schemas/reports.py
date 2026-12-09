@@ -1,4 +1,5 @@
 from datetime import date
+from typing import Literal
 
 from pydantic import BaseModel, Field
 
@@ -20,12 +21,27 @@ class DailyReportPoint(BaseModel):
 class ActivityCorrelationItem(BaseModel):
     activity_type: str
     count: int
+    sample_days: int = 0
+    confidence: Literal["low", "medium", "high"] = "low"
     total_minutes: int
     avg_mood: float | None = None
     avg_energy: float | None = None
     avg_stress: float | None = None
     mood_delta: float | None = None
     insight: str
+
+
+class EvaluationMetricsSummary(BaseModel):
+    recommendations_total: int = 0
+    accepted_count: int = 0
+    modified_count: int = 0
+    rejected_count: int = 0
+    acceptance_rate_pct: float | None = None
+    feedback_count: int = 0
+    feedback_completion_rate_pct: float | None = None
+    avg_feedback_pleasure: float | None = None
+    avg_feedback_engagement: float | None = None
+    actions_completed_count: int = 0
 
 
 class InterestHighlightItem(BaseModel):
@@ -63,3 +79,4 @@ class WeeklyReportResponse(BaseModel):
     activity_correlations: list[ActivityCorrelationItem] = Field(default_factory=list)
     interest_highlights: list[InterestHighlightItem] = Field(default_factory=list)
     key_findings: list[str] = Field(default_factory=list)
+    engagement_metrics: EvaluationMetricsSummary = Field(default_factory=EvaluationMetricsSummary)

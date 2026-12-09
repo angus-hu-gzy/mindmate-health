@@ -138,26 +138,68 @@
               :key="item.activity_type"
               class="rounded-2xl bg-canvas p-3.5 border border-line/80 space-y-1"
             >
-              <div class="flex items-center justify-between text-xs">
+              <div class="flex items-center justify-between gap-2 text-xs">
                 <span class="font-semibold text-ink tabular-nums">
                   {{ activityLabel(item.activity_type) }} · {{ item.count }} 次（{{ item.total_minutes }} 分钟）
                 </span>
-                <span
-                  v-if="item.mood_delta != null"
-                  class="px-2 py-0.5 rounded-full font-medium tabular-nums"
-                  :class="
-                    item.mood_delta >= 0
-                      ? 'bg-brand-50 text-brand-700'
-                      : 'bg-rose-50 text-rose-700'
-                  "
-                >
-                  心情 {{ item.mood_delta >= 0 ? '+' : '' }}{{ item.mood_delta }}
-                </span>
+                <div class="flex items-center gap-1.5 shrink-0">
+                  <span class="px-2 py-0.5 rounded-full text-[10px] bg-surface border border-line text-ink-muted tabular-nums">
+                    {{ item.sample_days }}天 · {{ confidenceLabel(item.confidence) }}
+                  </span>
+                  <span
+                    v-if="item.mood_delta != null"
+                    class="px-2 py-0.5 rounded-full font-medium tabular-nums"
+                    :class="
+                      item.mood_delta >= 0
+                        ? 'bg-brand-50 text-brand-700'
+                        : 'bg-rose-50 text-rose-700'
+                    "
+                  >
+                    心情 {{ item.mood_delta >= 0 ? '+' : '' }}{{ item.mood_delta }}
+                  </span>
+                </div>
               </div>
               <p class="text-xs text-ink-muted leading-relaxed">{{ item.insight }}</p>
             </div>
           </div>
         </template>
+      </div>
+
+      <!-- 5.5 陪伴参与与效果验证指标 -->
+      <div
+        v-if="report?.engagement_metrics"
+        class="rounded-3xl bg-surface p-5 shadow-soft border border-line space-y-3"
+      >
+        <div class="flex items-center justify-between">
+          <h3 class="text-sm font-semibold text-ink">陪伴参与与验证指标</h3>
+          <span class="text-[11px] text-ink-subtle">近 {{ days }} 天真实互动统计</span>
+        </div>
+        <div class="grid grid-cols-2 gap-2.5 text-xs">
+          <div class="rounded-2xl bg-canvas p-3">
+            <div class="text-[11px] text-ink-muted">建议采纳率（接受/修改）</div>
+            <div class="mt-1 text-base font-semibold text-brand-700 tabular-nums">
+              {{ report.engagement_metrics.acceptance_rate_pct != null ? `${report.engagement_metrics.acceptance_rate_pct}%` : '暂无决策' }}
+            </div>
+            <div class="text-[10px] text-ink-subtle mt-0.5 tabular-nums">
+              接受 {{ report.engagement_metrics.accepted_count }} · 修改 {{ report.engagement_metrics.modified_count }} · 拒绝 {{ report.engagement_metrics.rejected_count }}
+            </div>
+          </div>
+          <div class="rounded-2xl bg-canvas p-3">
+            <div class="text-[11px] text-ink-muted">反馈完成率 / 已完成行动</div>
+            <div class="mt-1 text-base font-semibold text-ink tabular-nums">
+              {{ report.engagement_metrics.feedback_completion_rate_pct != null ? `${report.engagement_metrics.feedback_completion_rate_pct}%` : '暂无反馈' }}
+            </div>
+            <div class="text-[10px] text-ink-subtle mt-0.5 tabular-nums">
+              已完成 {{ report.engagement_metrics.actions_completed_count }} 次 · 反馈 {{ report.engagement_metrics.feedback_count }} 条
+            </div>
+          </div>
+          <div class="col-span-2 rounded-2xl bg-canvas px-3.5 py-2.5 flex items-center justify-between text-[11px] text-ink-muted tabular-nums">
+            <span>行动后平均体验评分</span>
+            <span class="font-medium text-ink">
+              快乐感 {{ report.engagement_metrics.avg_feedback_pleasure ?? '—' }}/5 · 投入感 {{ report.engagement_metrics.avg_feedback_engagement ?? '—' }}/5
+            </span>
+          </div>
+        </div>
       </div>
 
       <!-- 6. 关键观察与兴趣排行 -->
@@ -215,6 +257,10 @@ const errorMsg = ref('')
 
 function activityLabel(type) {
   return ACTIVITY_LABELS[type] || type
+}
+
+function confidenceLabel(level) {
+  return { high: '高置信', medium: '中置信', low: '低置信' }[level] || '低置信'
 }
 
 async function loadReport() {

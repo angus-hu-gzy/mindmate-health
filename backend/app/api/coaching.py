@@ -17,6 +17,7 @@ from app.schemas.coaching import (
     FeedbackCreateRequest,
     FeedbackResponse,
     RecommendationDecisionRequest,
+    RecommendationGenerateRequest,
     RecommendationResponse,
 )
 from app.services.coaching_service import (
@@ -37,11 +38,13 @@ router = APIRouter(tags=["coaching"])
     status_code=status.HTTP_201_CREATED,
 )
 def create_recommendation(
+    payload: RecommendationGenerateRequest | None = None,
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    """Generate a recommendation from current user's consented, projected data."""
-    return generate_recommendation(db, current_user)
+    """Generate a recommendation from current user's consented, projected data and feedback history."""
+    available_minutes = payload.available_minutes if payload else None
+    return generate_recommendation(db, current_user, available_minutes=available_minutes)
 
 
 @router.get("/recommendations", response_model=list[RecommendationResponse])

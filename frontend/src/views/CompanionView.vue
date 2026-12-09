@@ -188,10 +188,29 @@
 
       <!-- TAB 2: 结构化行动建议卡片 -->
       <template v-else>
-        <div class="rounded-3xl bg-surface p-5 shadow-soft border border-line space-y-3">
+        <div class="rounded-3xl bg-surface p-5 shadow-soft border border-line space-y-3.5">
           <p class="text-xs text-ink-muted leading-relaxed">
-            结合近 14 日穿戴数据、主观打卡与兴趣亲和度生成结构化行动选项，每条均支持接受、修改或拒绝。
+            结合近 14 日穿戴数据、主观打卡、兴趣亲和度与历史反馈生成结构化行动选项，支持接受、修改或拒绝。
           </p>
+          <div class="flex items-center justify-between gap-2">
+            <span class="text-xs text-ink-muted shrink-0">当前可用时长</span>
+            <div class="flex items-center gap-1.5">
+              <button
+                v-for="opt in availableTimeOptions"
+                :key="String(opt.value)"
+                type="button"
+                @click="availableMinutes = opt.value"
+                class="px-2.5 py-1 rounded-full text-xs font-medium transition tabular-nums"
+                :class="
+                  availableMinutes === opt.value
+                    ? 'bg-brand-600 text-white'
+                    : 'bg-canvas border border-line text-ink-muted hover:text-ink'
+                "
+              >
+                {{ opt.label }}
+              </button>
+            </div>
+          </div>
           <button
             @click="generateRecommendation"
             :disabled="generating"
@@ -429,6 +448,13 @@ const isLoggedIn = ref(Boolean(getAuthToken()))
 const activeTab = ref('chat')
 const recommendations = ref([])
 const generating = ref(false)
+const availableMinutes = ref(null)
+const availableTimeOptions = [
+  { label: '不限', value: null },
+  { label: '10分钟', value: 10 },
+  { label: '20分钟', value: 20 },
+  { label: '30分钟', value: 30 }
+]
 const error = ref('')
 const message = ref('')
 const editing = reactive({})
@@ -595,9 +621,13 @@ async function generateRecommendation() {
   message.value = ''
   generating.value = true
   try {
-    const item = await apiRequest('/recommendations/generate', { method: 'POST' })
+    const reqInit =
+      availableMinutes.value != null
+        ? { method: 'POST', body: JSON.stringify({ available_minutes: availableMinutes.value }) }
+        : { method: 'POST' }
+    const item = await apiRequest('/recommendations/generate', reqInit)
     recommendations.value.unshift(item)
-    message.value = '已生成建议，你可以接受、调整或拒绝。'
+    message.value = '已结合历史反馈与偏好生成建议，你可以接受、调整或拒绝。'
   } catch (e) {
     error.value = e.message
   } finally {

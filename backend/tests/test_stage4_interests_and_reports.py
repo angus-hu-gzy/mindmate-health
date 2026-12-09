@@ -232,3 +232,111 @@ def test_body_measurements_and_explainable_wellness_score(test_env):
     assert ws["is_demo_based"] is True
     assert len(ws["dimensions"]) == 4
     assert sum(d["effective_weight_pct"] for d in ws["dimensions"] if d["available"]) in (99, 100, 101)
+
+
+def test_feedback_learning_loop_and_report_evaluation_metrics(test_env, monkeypatch):
+    from app.config import settings
+
+    client = test_env["client"]
+    headers = _register_and_headers(client, "feedback_loop_user")
+    monkeypatch.setattr(settings, "llm_api_key", "")
+
+    # 1. 创建兴趣并先做一次正向尝试，使其进入推荐候选
+    i_resp = client.post(
+        "/api/v1/interests",
+        headers=headers,
+        json={"name": "校园摄影", "category": "creative", "origin": "user_added"},
+    )
+    assert i_resp.status_code == 201
+    interest_id = i_resp.json()["id"]
+    client.post(
+        f"/api/v1/interests/{interest_id}/try",
+        headers=headers,
+        json={
+            "actual_minutes": 15,
+            "pleasure_score": 4,
+            "engagement_score": 4,
+            "recovery_effect": "recharged",
+            "would_repeat": True,
+        },
+    )
+    affinity_before = client.get("/api/v1/interests", headers=headers).json()[0]["affinity_score"]
+
+    # 2. 按 available_minutes=10 生成建议 -> 接受含「校园摄影」的建议 -> 提交高分反馈
+    rec1 = client.post(
+        "/api/v1/recommendations/generate",
+        headers=headers,
+        json={"available_minutes": 10},
+    )
+    assert rec1.status_code == 201
+    rec1_body = rec1.json()
+    assert all(s["duration_minutes"] <= 10 for s in rec1_body["suggestions"])
+    photo_idx = next(i for i, s in enumerate(rec1_body["suggestions"]) if "校园摄影" in s["title"])
+
+    dec1 = client.post(
+        f"/api/v1/recommendations/{rec1_body['id']}/decision",
+        headers=headers,
+        json={"decision": "accepted", "suggestion_index": photo_idx},
+    )
+    assert dec1.status_code == 200
+
+    fb1 = client.post(
+        "/api/v1/feedback",
+        headers=headers,
+        json={
+            "recommendation_id": rec1_body["id"],
+            "pleasure_score": 5,
+            "engagement_score": 5,
+            "recovery_effect": "helped",
+            "would_repeat": True,
+            "comment": "很放松",
+        },
+    )
+    assert fb1.status_code == 201
+
+    # 行动反馈应自动演化关联兴趣的亲和度
+    affinity_after = client.get("/api/v1/interests", headers=headers).json()[0]["affinity_score"]
+    assert affinity_after > affinity_before
+
+    # 3. 连续 2 次拒绝建议后，下一次建议应记录反馈并降低对应类别优先级
+    for _ in range(2):
+        r = client.post("/api/v1/recommendations/generate", headers=headers).json()
+        client.post(
+            f"/api/v1/recommendations/{r['id']}/decision",
+            headers=headers,
+            json={"decision": "rejected", "reject_reason": "暂不合适"},
+        )
+
+    rec_next = client.post("/api/v1/recommendations/generate", headers=headers)
+    assert rec_next.status_code == 201
+    assert any("历史反馈" in ev or "行动反馈" in ev for ev in rec_next.json()["evidence"])
+
+    # 4. 成长报告应返回真实的参与度验证指标与低样本量置信度标注
+    client.post(
+        "/api/v1/activities",
+        headers=headers,
+        json={
+            "activity_type": "walking",
+            "title": "操场散步",
+            "started_at": datetime.now(timezone.utc).isoformat(),
+            "duration_minutes": 20,
+            "idempotency_key": "loop-walk-1",
+        },
+    )
+    client.post(
+        "/api/v1/checkins",
+        headers=headers,
+        json={"energy_level": 4, "mood_valence": 4, "stress_feeling": 2},
+    )
+    rep = client.get("/api/v1/reports/weekly?days=7", headers=headers)
+    assert rep.status_code == 200
+    rep_body = rep.json()
+    assert rep_body["activity_correlations"][0]["sample_days"] == 1
+    assert rep_body["activity_correlations"][0]["confidence"] == "low"
+    assert "置信度偏低" in rep_body["activity_correlations"][0]["insight"]
+    em = rep_body["engagement_metrics"]
+    assert em["accepted_count"] == 1
+    assert em["rejected_count"] == 2
+    assert em["acceptance_rate_pct"] == 33.3
+    assert em["actions_completed_count"] >= 2
+    assert em["feedback_count"] >= 2

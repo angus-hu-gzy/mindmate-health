@@ -10,7 +10,7 @@ from fastapi import HTTPException, status
 from sqlalchemy.orm import Session
 
 from app.config import settings
-from app.models.coaching import Feedback, Interest, Recommendation
+from app.models.coaching import ActionRecord, Feedback, Interest, Recommendation
 from app.models.health import Activity, MoodCheckin, WearableMetric
 from app.models.user import User, UserPreference
 from app.schemas.coaching import (
@@ -134,6 +134,126 @@ def _build_context(db: Session, user: User, target: date) -> dict:
         .all()
     )
 
+    # 聚合近 30 天脱敏历史反馈、建议接受/拒绝记录、行动完成率与兴趣画像（不含身份、ID、原始备注）
+    history_since = datetime.now(timezone.utc) - timedelta(days=30)
+    past_recs = (
+        db.query(Recommendation)
+        .filter(
+            Recommendation.user_id == user.id,
+            Recommendation.created_at >= history_since,
+        )
+        .all()
+    )
+    past_feedbacks = (
+        db.query(Feedback)
+        .filter(
+            Feedback.user_id == user.id,
+            Feedback.created_at >= history_since,
+        )
+        .all()
+    )
+    past_actions = (
+        db.query(ActionRecord)
+        .filter(
+            ActionRecord.user_id == user.id,
+        )
+        .all()
+    )
+    active_interests = (
+        db.query(Interest)
+        .filter(Interest.user_id == user.id, Interest.status == "active")
+        .order_by(Interest.affinity_score.desc(), Interest.try_count.desc())
+        .limit(5)
+        .all()
+    )
+
+    rec_by_id = {r.id: r for r in past_recs}
+    category_stats: dict[str, dict] = {}
+
+    def _cat_bucket(cat: str) -> dict:
+        if cat not in category_stats:
+            category_stats[cat] = {
+                "accepted": 0,
+                "rejected": 0,
+                "pleasures": [],
+                "engagements": [],
+                "helped": 0,
+                "worse": 0,
+                "repeat_yes": 0,
+                "repeat_no": 0,
+            }
+        return category_stats[cat]
+
+    accepted_total = 0
+    modified_total = 0
+    rejected_total = 0
+    for rec in past_recs:
+        if rec.status == "accepted":
+            accepted_total += 1
+            cat = (rec.user_modified_data or {}).get("category")
+            if cat:
+                _cat_bucket(cat)["accepted"] += 1
+        elif rec.status == "modified":
+            modified_total += 1
+            cat = (rec.user_modified_data or {}).get("category")
+            if cat:
+                _cat_bucket(cat)["accepted"] += 1
+        elif rec.status == "rejected":
+            rejected_total += 1
+            for s in rec.suggestions or []:
+                cat = s.get("category")
+                if cat:
+                    _cat_bucket(cat)["rejected"] += 1
+
+    action_by_id = {a.id: a for a in past_actions}
+    for fb in past_feedbacks:
+        cat = None
+        if fb.recommendation_id and fb.recommendation_id in rec_by_id:
+            rec_obj = rec_by_id[fb.recommendation_id]
+            cat = (rec_obj.user_modified_data or {}).get("category")
+        elif fb.action_record_id and fb.action_record_id in action_by_id:
+            raw_cat = action_by_id[fb.action_record_id].category
+            cat = INTEREST_TO_SUGGESTION_CAT.get(raw_cat, raw_cat)
+        if not cat:
+            continue
+        bucket = _cat_bucket(cat)
+        bucket["pleasures"].append(fb.pleasure_score)
+        bucket["engagements"].append(fb.engagement_score)
+        if fb.recovery_effect in {"helped", "recharged"}:
+            bucket["helped"] += 1
+        elif fb.recovery_effect in {"worse", "drained"}:
+            bucket["worse"] += 1
+        if fb.would_repeat:
+            bucket["repeat_yes"] += 1
+        else:
+            bucket["repeat_no"] += 1
+
+    summarized_cat_stats = {}
+    avoid_categories: list[str] = []
+    preferred_categories: list[str] = []
+    for cat, b in category_stats.items():
+        avg_p = _mean(b["pleasures"])
+        avg_e = _mean(b["engagements"])
+        summarized_cat_stats[cat] = {
+            "accepted": b["accepted"],
+            "rejected": b["rejected"],
+            "avg_pleasure": avg_p,
+            "avg_engagement": avg_e,
+            "helped_count": b["helped"],
+            "worse_count": b["worse"],
+            "repeat_yes": b["repeat_yes"],
+            "repeat_no": b["repeat_no"],
+        }
+        if (b["rejected"] >= 2 and b["accepted"] == 0) or (
+            avg_p is not None and avg_p <= 2.0
+        ) or (b["worse"] >= 2 and b["helped"] == 0):
+            avoid_categories.append(cat)
+        elif (avg_p is not None and avg_p >= 4.0) or (b["helped"] >= 1 and b["worse"] == 0):
+            preferred_categories.append(cat)
+
+    completed_actions = sum(1 for a in past_actions if a.status == "completed")
+    total_actions = len(past_actions)
+
     # This projection deliberately excludes names, IDs, notes, tags, raw payloads,
     # file paths, timestamps, and all secret configuration.
     baseline_ready = int(df["metric_date"].nunique()) >= settings.min_baseline_valid_days if not df.empty else False
@@ -156,6 +276,30 @@ def _build_context(db: Session, user: User, target: date) -> dict:
             "avg_mood": _mean([c.mood_valence for c in checkins]),
             "avg_stress_feeling": _mean([c.stress_feeling for c in checkins]),
         },
+        "learning_profile": {
+            "decisions_30d": {
+                "accepted": accepted_total,
+                "modified": modified_total,
+                "rejected": rejected_total,
+            },
+            "actions_completed": completed_actions,
+            "actions_total": total_actions,
+            "feedback_count_30d": len(past_feedbacks),
+            "preferred_categories": sorted(set(preferred_categories)),
+            "deprioritized_categories": sorted(set(avoid_categories)),
+            "category_feedback": summarized_cat_stats,
+            "interest_preferences": [
+                {
+                    "title": i.name,
+                    "category": INTEREST_TO_SUGGESTION_CAT.get(i.category, "creative"),
+                    "affinity_score": round(float(i.affinity_score), 2),
+                    "try_count": i.try_count,
+                    "avg_pleasure": i.avg_pleasure,
+                    "avg_engagement": i.avg_engagement,
+                }
+                for i in active_interests
+            ],
+        },
     }
 
 
@@ -174,8 +318,13 @@ def _rule_insight(
     context: dict,
     preference: UserPreference,
     top_interests: list[Interest] | None = None,
+    available_minutes: int | None = None,
 ) -> GeneratedInsight:
     report = context["self_report_7d"]
+    learning = context.get("learning_profile") or {}
+    deprioritized = set(learning.get("deprioritized_categories") or [])
+    preferred_cats = set(learning.get("preferred_categories") or [])
+
     evidence: list[str] = []
     observations: list[str] = []
     if report["checkin_count"]:
@@ -189,13 +338,27 @@ def _rule_insight(
 
     trends = context["trends"]
     sleep_change = trends["sleep_minutes"]["change"]
+    sleep_recent = trends["sleep_minutes"]["recent_7d_mean"]
+    bb_recent = trends["body_battery_high"]["recent_7d_mean"]
     if sleep_change is not None:
         observations.append(f"近 7 日平均睡眠时长较前 7 日变化 {sleep_change:+.1f} 分钟。")
-        evidence.append(f"睡眠均值变化 {sleep_change:+.1f} 分钟（近期 {trends['sleep_minutes']['recent_7d_mean']} 分钟）")
+        evidence.append(f"睡眠均值变化 {sleep_change:+.1f} 分钟（近期 {sleep_recent} 分钟）")
+    elif sleep_recent is not None:
+        evidence.append(f"近 7 日平均睡眠 {round(sleep_recent / 60.0, 1)} 小时")
+    if bb_recent is not None:
+        evidence.append(f"近 7 日 Body Battery 高位均值 {bb_recent}")
     hr_change = trends["resting_hr"]["change"]
     if hr_change is not None:
         observations.append(f"近 7 日静息心率均值较前 7 日变化 {hr_change:+.1f} bpm。")
         evidence.append(f"静息心率均值变化 {hr_change:+.1f} bpm")
+
+    if learning.get("feedback_count_30d"):
+        evidence.append(
+            f"已结合近 30 天 {learning['feedback_count_30d']} 条行动反馈"
+            f"（完成 {learning.get('actions_completed', 0)} 次行动）调整推荐优先级"
+        )
+    if deprioritized:
+        evidence.append(f"根据历史拒绝或低愉悦反馈，已降低 {', '.join(sorted(deprioritized))} 类建议优先级")
 
     uncertainty = (
         "记录可能不完整，设备指标只描述身体测量，不能据此推断情绪或作医学判断；"
@@ -203,19 +366,26 @@ def _rule_insight(
     )
     if not context["baseline_ready"]:
         uncertainty = "真实穿戴数据不足以建立稳定个人基线；暂不对身体指标作趋势推断或医学判断。你的主观感受优先。"
-        evidence = [item for item in evidence if not item.startswith(("睡眠均值", "静息心率均值"))]
+        evidence = [item for item in evidence if not item.startswith(("睡眠均值", "近 7 日平均睡眠", "近 7 日 Body Battery", "静息心率均值"))]
         observations = [item for item in observations if not item.startswith(("近 7 日平均睡眠", "近 7 日静息心率"))]
 
     muted = set(preference.muted_categories or [])
-    durations = preference.preferred_durations or [10, 20, 30]
-    duration = min(max(int(durations[0]), 5), 120)
-    candidates = []
-    if report["avg_energy"] is not None and report["avg_energy"] < 3:
+    durations = [int(v) for v in (preference.preferred_durations or [10, 20, 30]) if 5 <= int(v) <= 120]
+    if available_minutes is not None:
+        fitting = [d for d in durations if d <= available_minutes]
+        duration = max(fitting) if fitting else min(max(int(available_minutes), 5), 120)
+    else:
+        duration = min(max(int(durations[0]) if durations else 10, 5), 120)
+
+    candidates: list[SuggestionItem] = []
+    if (report["avg_energy"] is not None and report["avg_energy"] < 3) or (
+        context["baseline_ready"] and sleep_recent is not None and sleep_recent < 390
+    ):
         candidates.append(SuggestionItem(
             title="给自己安排一段轻松休息",
             category="rest",
             duration_minutes=duration,
-            rationale="你最近的主观打卡显示精力偏低，可以先选择低负担的休息。",
+            rationale="近期精力偏低或睡眠偏少，可以先选择低负担的恢复安排。",
         ))
     if report["avg_mood"] is not None and report["avg_mood"] < 3:
         candidates.append(SuggestionItem(
@@ -228,7 +398,7 @@ def _rule_insight(
         for interest in top_interests:
             if interest.try_count > 0 or interest.affinity_score >= 0.55:
                 mapped_cat = INTEREST_TO_SUGGESTION_CAT.get(interest.category, "creative")
-                if mapped_cat not in muted:
+                if mapped_cat not in muted and mapped_cat not in deprioritized:
                     pct = round(interest.affinity_score * 100)
                     candidates.append(
                         SuggestionItem(
@@ -247,13 +417,36 @@ def _rule_insight(
                     )
                     evidence.append(f"兴趣亲和度参考：「{interest.name}」{pct}%（已体验 {interest.try_count} 次）")
                     break
+
+    # 若存在历史正向反馈偏好类别且尚未入选，补充一条对应建议
+    fallback_by_cat = {
+        "study_break": ("做一次学习间歇，离开屏幕远眺拉伸", "历史反馈显示学习间歇对你较有帮助，适合当前节奏。"),
+        "social": ("和信任的朋友聊几句或一起散步", "历史反馈显示轻度社交给你带来了不错的愉悦与恢复感。"),
+        "creative": ("花一点时间做一件轻松的小创作或记录", "历史反馈显示创作类活动更能带来投入感。"),
+        "movement": ("去校园慢走或做轻量拉伸", "历史反馈显示轻量活动有助于你转换状态。"),
+        "rest": ("闭眼深呼吸或听两首轻音乐放空", "历史反馈显示短时休息对你恢复效果较好。"),
+    }
+    existing_cats = {c.category for c in candidates}
+    for pref_cat in sorted(preferred_cats):
+        if pref_cat not in muted and pref_cat not in deprioritized and pref_cat not in existing_cats and pref_cat in fallback_by_cat:
+            title, rationale = fallback_by_cat[pref_cat]
+            candidates.append(SuggestionItem(title=title, category=pref_cat, duration_minutes=duration, rationale=rationale))
+            existing_cats.add(pref_cat)
+
     candidates.append(SuggestionItem(
         title="记录一次此刻的精力与感受",
         category="self_checkin",
-        duration_minutes=5,
+        duration_minutes=min(5, duration) if available_minutes is not None else 5,
         rationale="主观记录能补足目前缺少的信息，不需要根据穿戴指标猜测情绪。",
     ))
-    candidates = [item for item in candidates if item.category not in muted][:3]
+
+    # 过滤屏蔽类别，并把历史反馈不佳的类别排到最后（若仍有其他候选项则剔除）
+    allowed_candidates = [item for item in candidates if item.category not in muted]
+    non_deprioritized = [item for item in allowed_candidates if item.category not in deprioritized]
+    ranked = non_deprioritized if non_deprioritized else allowed_candidates
+    # 历史高评价类别优先靠前
+    ranked.sort(key=lambda item: (0 if item.category in preferred_cats else 1))
+    candidates = ranked[:3]
     if not candidates:
         observations.append("你屏蔽了当前可用建议类别，本次不生成行动建议。")
 
@@ -265,15 +458,23 @@ def _rule_insight(
     )
 
 
-def _call_llm(context: dict, preference: UserPreference) -> GeneratedInsight:
+def _call_llm(
+    context: dict,
+    preference: UserPreference,
+    available_minutes: int | None = None,
+) -> GeneratedInsight:
     allowed_categories = sorted(ALLOWED_CATEGORIES - set(preference.muted_categories or []))
     durations = [int(v) for v in (preference.preferred_durations or [10, 20, 30]) if 5 <= int(v) <= 120]
+    if available_minutes is not None:
+        fitting = [d for d in durations if d <= available_minutes]
+        durations = fitting or [min(max(int(available_minutes), 5), 120)]
     if not allowed_categories or not durations:
         raise ValueError("No permitted suggestion options")
     user_payload = {
         "structured_context": context,
         "allowed_categories": allowed_categories,
         "preferred_durations_minutes": durations,
+        "available_minutes": available_minutes,
         "communication_style": preference.companion_style,
     }
     prompt = (
@@ -283,6 +484,7 @@ def _call_llm(context: dict, preference: UserPreference) -> GeneratedInsight:
         "evidence 必须是数组，每条一句话，最多 5 条。"
         "所有文字使用面向大学生的自然中文，不要出现 checkin_count、avg_energy、baseline_ready 等字段名或代码写法。"
         "rationale 每条不超过 60 字。"
+        "必须参考 learning_profile：避免推荐 deprioritized_categories 中的类别，优先结合 preferred_categories 和高亲和度 interest_preferences。"
         "只能使用允许的 category 和 duration。把用户自我报告与穿戴测量清楚区分；"
         "心率、睡眠、压力、Body Battery 不能直接推断情绪，不得诊断或治疗，不要夸大因果。"
         "数据不足时明确说无法判断，并给出低风险、可拒绝的小建议。不要输出身份信息。"
@@ -315,7 +517,11 @@ def _call_llm(context: dict, preference: UserPreference) -> GeneratedInsight:
     return generated
 
 
-def generate_recommendation(db: Session, user: User) -> Recommendation:
+def generate_recommendation(
+    db: Session,
+    user: User,
+    available_minutes: int | None = None,
+) -> Recommendation:
     preference = get_or_create_preferences(db, user.id)
     local_tz = _local_tz(user)
     now = datetime.now(timezone.utc)
@@ -330,17 +536,22 @@ def generate_recommendation(db: Session, user: User) -> Recommendation:
         .limit(3)
         .all()
     )
-    insight = _rule_insight(context, preference, top_interests=top_interests)
+    insight = _rule_insight(
+        context,
+        preference,
+        top_interests=top_interests,
+        available_minutes=available_minutes,
+    )
     used_fallback = True
-    reason = "规则引擎生成；没有把穿戴指标解释为情绪或医学结论。"
+    reason = "规则引擎生成；已结合近期状态、偏好与历史反馈，不作情绪猜测或医学结论。"
     if quiet:
         insight.suggestions = []
         reason = "当前处于用户设置的静默时段；不调用外部模型，也不推送建议。"
     elif preference.allow_ai_analysis and settings.llm_api_key:
         try:
-            insight = _call_llm(context, preference)
+            insight = _call_llm(context, preference, available_minutes=available_minutes)
             used_fallback = False
-            reason = "基于脱敏结构化统计生成；未向模型发送用户身份、原始记录、备注或原始设备载荷。"
+            reason = "基于脱敏结构化统计与历史反馈画像生成；未向模型发送用户身份、原始记录、备注或原始设备载荷。"
         except (httpx.HTTPError, KeyError, TypeError, ValueError) as exc:
             logger.warning("Coaching model request fell back to rules (%s)", type(exc).__name__)
             reason = "外部模型暂不可用或输出未通过校验，已使用本地规则建议。"
@@ -409,6 +620,33 @@ def decide_recommendation(
     else:
         record.reject_reason = payload.reject_reason
     record.status = payload.decision
+
+    # 接受或修改建议时创建对应的 ActionRecord，打通「建议 -> 行动 -> 反馈 -> 兴趣演化」闭环
+    if payload.decision in {"accepted", "modified"} and selected is not None:
+        title_str = str(selected.get("title") or "个性化行动")
+        matched_interest = None
+        for interest in (
+            db.query(Interest)
+            .filter(Interest.user_id == user_id, Interest.status != "archived")
+            .all()
+        ):
+            if interest.name and interest.name in title_str:
+                matched_interest = interest
+                break
+        now = datetime.now(timezone.utc)
+        db.add(
+            ActionRecord(
+                user_id=user_id,
+                recommendation_id=record.id,
+                interest_id=matched_interest.id if matched_interest else None,
+                title=title_str[:160],
+                category=str(selected.get("category") or "other")[:64],
+                planned_minutes=selected.get("duration_minutes"),
+                status="planned",
+                started_at=now,
+            )
+        )
+
     db.commit()
     db.refresh(record)
     return record
@@ -429,8 +667,51 @@ def record_feedback(
         raise HTTPException(status_code=404, detail="建议不存在或无权访问")
     if recommendation.status not in {"accepted", "modified"}:
         raise HTTPException(status_code=409, detail="请先接受或修改建议，再提交行动反馈")
+
+    now = datetime.now(timezone.utc)
+    action = (
+        db.query(ActionRecord)
+        .filter(
+            ActionRecord.user_id == user_id,
+            ActionRecord.recommendation_id == recommendation.id,
+        )
+        .order_by(ActionRecord.started_at.desc())
+        .first()
+    )
+    if action is not None:
+        action.status = "completed"
+        action.completed_at = now
+        if action.actual_minutes is None:
+            action.actual_minutes = action.planned_minutes
+
+        # 若该行动关联了某个兴趣项，直接用本次反馈演化该兴趣的亲和度
+        if action.interest_id:
+            interest = (
+                db.query(Interest)
+                .filter(Interest.id == action.interest_id, Interest.user_id == user_id)
+                .first()
+            )
+            if interest is not None:
+                prev_count = interest.try_count
+                new_count = prev_count + 1
+                prev_aff = float(interest.affinity_score)
+                interest.avg_pleasure = round(
+                    ((interest.avg_pleasure or 0.0) * prev_count + payload.pleasure_score) / new_count, 2
+                )
+                interest.avg_engagement = round(
+                    ((interest.avg_engagement or 0.0) * prev_count + payload.engagement_score) / new_count, 2
+                )
+                interest.try_count = new_count
+                interest.last_tried_at = now
+                session_norm = ((payload.pleasure_score * 0.55 + payload.engagement_score * 0.45) - 1.0) / 4.0
+                recovery_adj = {"helped": 0.08, "neutral": 0.0, "worse": -0.08}.get(payload.recovery_effect, 0.0)
+                repeat_adj = 0.04 if payload.would_repeat else -0.10
+                target_score = max(0.0, min(1.0, session_norm + recovery_adj + repeat_adj))
+                interest.affinity_score = round(max(0.05, min(0.99, prev_aff * 0.6 + target_score * 0.4)), 3)
+
     feedback = Feedback(
         user_id=user_id,
+        action_record_id=action.id if action else None,
         recommendation_id=recommendation.id,
         pleasure_score=payload.pleasure_score,
         engagement_score=payload.engagement_score,
@@ -618,10 +899,17 @@ def chat_with_companion(
 
     latest_checkin = (
         db.query(MoodCheckin)
-        .filter(MoodCheckin.user_id == user.id)
+        .filter(MoodCheckin.user_id == user.id, MoodCheckin.is_demo.is_(False))
         .order_by(MoodCheckin.checked_at.desc())
         .first()
     )
+    if latest_checkin is None:
+        latest_checkin = (
+            db.query(MoodCheckin)
+            .filter(MoodCheckin.user_id == user.id, MoodCheckin.is_demo.is_(True))
+            .order_by(MoodCheckin.checked_at.desc())
+            .first()
+        )
 
     top_interests = (
         db.query(Interest)
@@ -639,7 +927,8 @@ def chat_with_companion(
         if latest_metric.sleep_minutes is not None:
             evidence_used.append(f"最近睡眠 {round(latest_metric.sleep_minutes / 60, 1)}h{tag}")
     if latest_checkin:
-        evidence_used.append(f"主观打卡：精力 {latest_checkin.energy_level}/5 · 心情 {latest_checkin.mood_valence}/5")
+        c_tag = "（演示数据）" if latest_checkin.is_demo else ""
+        evidence_used.append(f"主观打卡{c_tag}：精力 {latest_checkin.energy_level}/5 · 心情 {latest_checkin.mood_valence}/5")
     if top_interests:
         top = top_interests[0]
         evidence_used.append(f"高亲和兴趣：{top.name}（{round(top.affinity_score * 100)}%）")

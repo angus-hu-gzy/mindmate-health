@@ -199,10 +199,17 @@ def get_interest_suggestions(db: Session, user: User) -> InterestSuggestionsResp
 
     latest_checkin = (
         db.query(MoodCheckin)
-        .filter(MoodCheckin.user_id == user.id)
+        .filter(MoodCheckin.user_id == user.id, MoodCheckin.is_demo.is_(False))
         .order_by(MoodCheckin.checked_at.desc())
         .first()
     )
+    if latest_checkin is None:
+        latest_checkin = (
+            db.query(MoodCheckin)
+            .filter(MoodCheckin.user_id == user.id, MoodCheckin.is_demo.is_(True))
+            .order_by(MoodCheckin.checked_at.desc())
+            .first()
+        )
 
     low_energy = bool(
         latest_checkin

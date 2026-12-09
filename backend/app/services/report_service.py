@@ -4,12 +4,13 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from sqlalchemy.orm import Session
 
-from app.models.coaching import ActionRecord, Interest
+from app.models.coaching import ActionRecord, Feedback, Interest, Recommendation
 from app.models.health import Activity, MoodCheckin, WearableMetric
 from app.models.user import User
 from app.schemas.reports import (
     ActivityCorrelationItem,
     DailyReportPoint,
+    EvaluationMetricsSummary,
     InterestHighlightItem,
     ReportSummaryKPIs,
     WeeklyReportResponse,
@@ -241,19 +242,28 @@ def build_weekly_report(
         )
 
         label = ACTIVITY_TYPE_LABELS.get(act_type, act_type)
+        sample_days = len(act_days)
+        confidence = "high" if sample_days >= 7 else ("medium" if sample_days >= 3 else "low")
+        sample_caveat = (
+            f"（仅 {sample_days} 天样本，置信度偏低，仅供初步观察）"
+            if sample_days < 3
+            else f"（基于 {sample_days} 天样本，非因果结论）"
+        )
         if mood_delta is not None and mood_delta >= 0.3:
-            insight = f"有「{label}」的日子里，当日心情均值高出整体 {mood_delta:+.2f} 分，呈现正向关联（非因果结论）。"
+            insight = f"有「{label}」的日子里，当日心情均值高出整体 {mood_delta:+.2f} 分{sample_caveat}。"
         elif mood_delta is not None and mood_delta <= -0.3:
-            insight = f"有「{label}」的日子里，当日心情略低于整体（{mood_delta:+.2f} 分），可能处于高压或负荷日。"
+            insight = f"有「{label}」的日子里，当日心情略低于整体（{mood_delta:+.2f} 分），可能处于高压或负荷日{sample_caveat}。"
         elif avg_m is not None:
-            insight = f"有「{label}」的日子里，当日心情均值 {avg_m}/5，与近期整体水平接近。"
+            insight = f"有「{label}」的日子里，当日心情均值 {avg_m}/5，与近期整体水平接近{sample_caveat}。"
         else:
-            insight = f"近期记录了 {len(items)} 次「{label}」，补充同日主观打卡后可观察更清晰的情绪关联。"
+            insight = f"近期记录了 {len(items)} 次「{label}」（{sample_days} 天），补充同日主观打卡后可观察更清晰的情绪关联。"
 
         correlations.append(
             ActivityCorrelationItem(
                 activity_type=act_type,
                 count=len(items),
+                sample_days=sample_days,
+                confidence=confidence,
                 total_minutes=sum(a.duration_minutes or 0 for a in items),
                 avg_mood=avg_m,
                 avg_energy=avg_e,
@@ -314,6 +324,56 @@ def build_weekly_report(
     else:
         data_notice = "当前暂无可用记录，可前往「设置与数据」导入 Garmin 数据或加载演示数据。"
 
+    # 陪伴参与度与试用验证指标（真实记录统计）
+    window_recs = (
+        db.query(Recommendation)
+        .filter(
+            Recommendation.user_id == user.id,
+            Recommendation.created_at >= start_utc,
+            Recommendation.created_at < end_utc,
+        )
+        .all()
+    )
+    window_feedbacks = (
+        db.query(Feedback)
+        .filter(
+            Feedback.user_id == user.id,
+            Feedback.created_at >= start_utc,
+            Feedback.created_at < end_utc,
+        )
+        .all()
+    )
+    window_completed_actions = (
+        db.query(ActionRecord)
+        .filter(
+            ActionRecord.user_id == user.id,
+            ActionRecord.status == "completed",
+            ActionRecord.completed_at.is_not(None),
+            ActionRecord.completed_at >= start_utc,
+            ActionRecord.completed_at < end_utc,
+        )
+        .count()
+    )
+    acc_cnt = sum(1 for r in window_recs if r.status == "accepted")
+    mod_cnt = sum(1 for r in window_recs if r.status == "modified")
+    rej_cnt = sum(1 for r in window_recs if r.status == "rejected")
+    decided_cnt = acc_cnt + mod_cnt + rej_cnt
+    adopted_cnt = acc_cnt + mod_cnt
+    rec_fb_cnt = sum(1 for f in window_feedbacks if f.recommendation_id is not None)
+
+    engagement_metrics = EvaluationMetricsSummary(
+        recommendations_total=len(window_recs),
+        accepted_count=acc_cnt,
+        modified_count=mod_cnt,
+        rejected_count=rej_cnt,
+        acceptance_rate_pct=round((adopted_cnt / decided_cnt) * 100, 1) if decided_cnt > 0 else None,
+        feedback_count=len(window_feedbacks),
+        feedback_completion_rate_pct=round((rec_fb_cnt / adopted_cnt) * 100, 1) if adopted_cnt > 0 else None,
+        avg_feedback_pleasure=_avg([f.pleasure_score for f in window_feedbacks]),
+        avg_feedback_engagement=_avg([f.engagement_score for f in window_feedbacks]),
+        actions_completed_count=window_completed_actions,
+    )
+
     return WeeklyReportResponse(
         days=days,
         start_date=start_date,
@@ -326,4 +386,5 @@ def build_weekly_report(
         activity_correlations=correlations,
         interest_highlights=interest_highlights,
         key_findings=key_findings,
+        engagement_metrics=engagement_metrics,
     )
