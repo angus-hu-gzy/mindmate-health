@@ -11,7 +11,7 @@
       <span>小猫</span>
     </button>
 
-    <!-- 展开态：可拖拽、自动贴边翻面的悬浮大肥鱼 -->
+    <!-- 展开态：支持散步/跟随/待命、拖拽吸附、分部位戳戳与摸头、投喂冻干、滚轮缩放 -->
     <div
       v-else
       ref="petRef"
@@ -19,22 +19,29 @@
       :style="{
         left: `${pos.x}px`,
         top: `${pos.y}px`,
-        transition: dragging ? 'none' : 'left 0.32s cubic-bezier(0.22,1,0.36,1), top 0.32s cubic-bezier(0.22,1,0.36,1)'
+        transition: dragging || moveMode === 'follow' ? 'none' : 'left 0.45s cubic-bezier(0.22,1,0.36,1), top 0.45s cubic-bezier(0.22,1,0.36,1)'
       }"
       @pointerdown="onPointerDown"
       @pointermove="onPointerMove"
       @pointerup="onPointerUp"
       @pointercancel="onPointerUp"
+      @wheel.prevent="onWheelZoom"
+      @contextmenu.prevent="menuOpen = !menuOpen"
     >
-      <!-- 台词与快捷操作气泡 -->
+      <!-- 台词、心声与快捷动作指令气泡 -->
       <div
-        v-if="bubbleText || menuOpen"
-        class="absolute bottom-full mb-2 w-56 rounded-2xl bg-surface/95 backdrop-blur border border-line shadow-float p-3 space-y-2 text-xs"
+        v-if="bubbleText || thoughtText || menuOpen"
+        class="absolute bottom-full mb-2 w-60 rounded-2xl bg-surface/95 backdrop-blur border border-line shadow-float p-3 space-y-2 text-xs"
         :class="facingRight ? 'left-0' : 'right-0'"
         @pointerdown.stop
       >
         <div class="flex items-start justify-between gap-2">
-          <p class="text-ink leading-relaxed">{{ bubbleText || defaultStatusLine }}</p>
+          <div class="space-y-1 min-w-0">
+            <p class="text-ink leading-relaxed">{{ bubbleText || defaultStatusLine }}</p>
+            <p v-if="thoughtText" class="text-[11px] italic text-ink-subtle leading-snug">
+              （{{ thoughtText }}）
+            </p>
+          </div>
           <button
             @click="closeBubble"
             class="text-ink-subtle hover:text-ink text-[11px] shrink-0"
@@ -44,33 +51,59 @@
           </button>
         </div>
 
-        <div v-if="menuOpen" class="pt-1.5 border-t border-line/70 grid grid-cols-2 gap-1.5">
-          <button
-            @click="lightSparkFromPet"
-            :disabled="busy"
-            class="px-2 py-1.5 rounded-xl bg-warm-50 border border-warm-100 text-warm-700 font-medium hover:bg-warm-100 transition disabled:opacity-50"
-          >
-            点亮火花
-          </button>
-          <button
-            @click="voiceCompanionFromPet"
-            :disabled="busy"
-            class="px-2 py-1.5 rounded-xl bg-brand-50 border border-brand-200/70 text-brand-700 font-medium hover:bg-brand-100 transition disabled:opacity-50"
-          >
-            {{ busy ? '思考中...' : '语音陪伴' }}
-          </button>
-          <button
-            @click="toggleBreathing"
-            class="px-2 py-1.5 rounded-xl bg-canvas border border-line text-ink-muted hover:text-ink transition"
-          >
-            {{ breathing ? '结束呼吸' : '4秒深呼吸' }}
-          </button>
-          <button
-            @click="minimized = true; menuOpen = false"
-            class="px-2 py-1.5 rounded-xl bg-canvas border border-line text-ink-subtle hover:text-ink transition"
-          >
-            躲到侧边
-          </button>
+        <div v-if="menuOpen" class="pt-2 border-t border-line/70 space-y-2">
+          <!-- 行为模式切换（仿大肥鱼：原地待命 / 自由散步 / 跟随鼠标） -->
+          <div class="grid grid-cols-3 gap-1 bg-canvas p-0.5 rounded-xl border border-line/70">
+            <button
+              v-for="m in modeOptions"
+              :key="m.value"
+              @click="setMoveMode(m.value)"
+              class="py-1 rounded-lg text-[11px] font-medium transition"
+              :class="moveMode === m.value ? 'bg-surface text-brand-700 shadow-soft' : 'text-ink-muted hover:text-ink'"
+            >
+              {{ m.label }}
+            </button>
+          </div>
+
+          <!-- 快捷动作指令 -->
+          <div class="grid grid-cols-2 gap-1.5">
+            <button
+              @click="feedSnack"
+              class="px-2 py-1.5 rounded-xl bg-amber-50 border border-amber-200/70 text-amber-800 font-medium hover:bg-amber-100 transition"
+            >
+              投喂冻干 🐟
+            </button>
+            <button
+              @click="lightSparkFromPet"
+              :disabled="busy"
+              class="px-2 py-1.5 rounded-xl bg-warm-50 border border-warm-100 text-warm-700 font-medium hover:bg-warm-100 transition disabled:opacity-50"
+            >
+              点亮火花 🔥
+            </button>
+            <button
+              @click="voiceCompanionFromPet"
+              :disabled="busy"
+              class="px-2 py-1.5 rounded-xl bg-brand-50 border border-brand-200/70 text-brand-700 font-medium hover:bg-brand-100 transition disabled:opacity-50"
+            >
+              {{ busy ? '思考中...' : '语音陪伴' }}
+            </button>
+            <button
+              @click="toggleBreathing"
+              class="px-2 py-1.5 rounded-xl bg-canvas border border-line text-ink-muted hover:text-ink transition"
+            >
+              {{ breathing ? '结束呼吸' : '4秒深呼吸' }}
+            </button>
+          </div>
+
+          <div class="flex items-center justify-between text-[10px] text-ink-subtle pt-0.5">
+            <span>滚轮调大小 ({{ Math.round(scale * 100) }}%)</span>
+            <button
+              @click="minimized = true; menuOpen = false"
+              class="hover:text-ink underline"
+            >
+              躲到侧边
+            </button>
+          </div>
         </div>
       </div>
 
@@ -81,31 +114,42 @@
         style="animation-duration: 3.6s"
       ></div>
 
-      <!-- 专属金白长毛小猫透明立绘（按吸附方向自动水平翻面） -->
-      <div
-        class="relative cursor-grab active:cursor-grabbing"
-        :class="motionClass"
-        :style="{ transform: facingRight ? 'scaleX(1)' : 'scaleX(-1)' }"
+      <!-- 飘浮特效层（摸头爱心 / 投喂冻干飞入） -->
+      <span
+        v-for="fx in floatingEffects"
+        :key="fx.id"
+        class="pointer-events-none absolute left-1/2 -top-2 text-base z-30"
+        :class="fx.kind === 'snack' ? 'cat-snack-drop' : 'cat-heart-rise'"
+        :style="{ marginLeft: `${fx.offsetX}px` }"
       >
-        <!-- 状态小挂件（浮在小猫耳尖上方） -->
+        {{ fx.emoji }}
+      </span>
+
+      <!-- 专属金白长毛小猫透明立绘 -->
+      <div
+        class="relative cursor-grab active:cursor-grabbing origin-bottom"
+        :class="motionClass"
+        :style="{ transform: `scale(${scale}) scaleX(${facingRight ? 1 : -1})` }"
+      >
+        <!-- 状态小挂件 -->
         <span
           v-if="petMood === 'spark'"
-          class="pointer-events-none absolute -top-3 left-1/2 -translate-x-1/2 text-base drop-shadow-sm animate-bounce"
-          :style="{ transform: facingRight ? 'translateX(-50%) scaleX(1)' : 'translateX(-50%) scaleX(-1)' }"
+          class="pointer-events-none absolute -top-3 left-1/2 text-base drop-shadow-sm animate-bounce"
+          :style="{ transform: `translateX(-50%) scaleX(${facingRight ? 1 : -1})` }"
         >
           🔥
         </span>
         <span
           v-else-if="petMood === 'sleepy'"
           class="pointer-events-none absolute -top-2 right-0 text-xs font-extrabold text-amber-800/80"
-          :style="{ transform: facingRight ? 'scaleX(1)' : 'scaleX(-1)' }"
+          :style="{ transform: `scaleX(${facingRight ? 1 : -1})` }"
         >
           Zzz
         </span>
         <span
           v-else-if="petMood === 'stressed'"
           class="pointer-events-none absolute -top-1 right-1 text-sm"
-          :style="{ transform: facingRight ? 'scaleX(1)' : 'scaleX(-1)' }"
+          :style="{ transform: `scaleX(${facingRight ? 1 : -1})` }"
         >
           💧
         </span>
@@ -114,7 +158,7 @@
           src="/pet-cat.png"
           alt="MindMate 陪伴小猫"
           draggable="false"
-          :class="squishing ? 'fish-pet-squish' : ''"
+          :class="actionAnimClass"
           class="w-[92px] h-auto select-none pointer-events-none drop-shadow-[0_8px_16px_rgba(120,83,42,0.22)]"
         />
       </div>
@@ -128,62 +172,117 @@ import { apiFetchBlob, apiRequest, getAuthToken } from '../api/client'
 
 const PET_ENABLED_KEY = 'mindmate_pet_enabled'
 
+const modeOptions = [
+  { value: 'rest', label: '待命' },
+  { value: 'wander', label: '散步' },
+  { value: 'follow', label: '跟鼠标' }
+]
+
 const enabled = ref(localStorage.getItem(PET_ENABLED_KEY) !== 'false')
 const minimized = ref(false)
 const menuOpen = ref(false)
 const breathing = ref(false)
-const squishing = ref(false)
 const busy = ref(false)
 const bubbleText = ref('')
+const thoughtText = ref('')
 const petMood = ref('calm')
+const moveMode = ref('rest')
+const actionAnim = ref('') // 'petpet' | 'squish' | 'chew' | 'walk' | ''
+const scale = ref(1.0)
+
 const latestBattery = ref(null)
 const latestStress = ref(null)
 const pokeCount = ref(0)
+const floatingEffects = ref([])
 
 const pos = reactive({ x: 16, y: 420 })
 const facingRight = ref(true)
 const dragging = ref(false)
-let dragStart = { px: 0, py: 0, ox: 0, oy: 0, moved: false }
+let dragStart = { px: 0, py: 0, ox: 0, oy: 0, moved: false, relY: 0.5 }
 let bubbleTimer = null
+let animTimer = null
+let wanderTimer = null
+let followRaf = null
+let pointerTarget = { x: 0, y: 0, active: false }
+let fxSeq = 0
 let petAudio = null
 let petAudioUrl = ''
 
-const pokeLines = [
-  '喵呜～别戳我软乎乎的圆肚皮！',
-  '蹭蹭你～休息 5 分钟也是恢复身体电量喵～',
-  '写完这一小节，本喵陪你一起伸个大懒腰！',
-  '呼噜呼噜…再摸摸头我就打呼噜了 🐾',
-  '不管今天效率高不高，照顾好自己就已经很棒啦喵。'
+const petpetLines = [
+  { text: '呼噜呼噜～摸头好舒服喵！', thought: '耳朵悄悄飞机耳中…' },
+  { text: '再多揉两下，今天的疲惫都揉散啦～', thought: '电量 +1，心情 +1' },
+  { text: '蹭蹭你的手心，继续按自己节奏来就好喵。', thought: '其实很喜欢被主人摸头' }
+]
+
+const pokeChainLines = [
+  { text: '喵呜～别戳我软乎乎的白围脖！', thought: '刚舔整齐的毛毛乱了' },
+  { text: '又戳？摸鱼 5 分钟也是恢复身体电量哦～', thought: '暗中观察主人有没有喝水…' },
+  { text: '三连戳触发！写完这一小节一起伸个懒腰吧！', thought: '再戳就要举起小肉垫反击了' },
+  { text: '好吧好吧给你戳，照顾好自己就已经很棒了喵。', thought: '主人今天也很努力呀' }
 ]
 
 const defaultStatusLine = computed(() => {
-  if (petMood.value === 'spark') return '喵！今天的陪伴火花已点亮，点下面可以听语音陪伴或一起深呼吸～'
+  if (petMood.value === 'spark') return '喵！今天的陪伴火花已点亮，右键或点我可以散步、投喂或听语音陪伴～'
   if (petMood.value === 'stressed') return `压力均值 ${latestStress.value ?? '偏高'}，要不要跟小猫一起做 4 秒深呼吸？`
   if (petMood.value === 'sleepy') return `身体电量偏低（${latestBattery.value ?? '不足'}），别硬撑啦，早点揣手手睡觉喵。`
-  if (latestBattery.value != null) return `当前身体电量 ${latestBattery.value}，随时点我聊两句或续火花喵～`
-  return '我是你的 MindMate 小橘猫，可以拖着我贴边走，也可以点我互动喵～'
+  if (latestBattery.value != null) return `当前身体电量 ${latestBattery.value}，摸头、戳肚皮或右键切散步模式都可以喵～`
+  return '我是你的 MindMate 小猫，摸头会撒娇、右键可切散步/跟鼠标模式喵～'
 })
 
 const motionClass = computed(() => {
+  if (moveMode.value === 'wander' || moveMode.value === 'follow') return 'cat-walk-bob'
   if (petMood.value === 'sleepy') return 'fish-sleep-bob'
   if (petMood.value === 'stressed') return 'fish-puff-bob'
   return 'fish-normal-bob'
 })
 
+const actionAnimClass = computed(() => {
+  if (actionAnim.value === 'petpet') return 'cat-petpet'
+  if (actionAnim.value === 'chew') return 'cat-chew'
+  if (actionAnim.value === 'squish') return 'fish-pet-squish'
+  return ''
+})
+
+function spawnEffect(emoji, kind = 'heart', count = 1) {
+  for (let i = 0; i < count; i++) {
+    const id = ++fxSeq
+    const offsetX = Math.round((Math.random() - 0.5) * 44)
+    floatingEffects.value.push({ id, emoji, kind, offsetX })
+    setTimeout(() => {
+      floatingEffects.value = floatingEffects.value.filter((f) => f.id !== id)
+    }, 950)
+  }
+}
+
+function playAction(name, durationMs = 600) {
+  if (animTimer) clearTimeout(animTimer)
+  actionAnim.value = ''
+  requestAnimationFrame(() => {
+    actionAnim.value = name
+    animTimer = setTimeout(() => {
+      actionAnim.value = ''
+    }, durationMs)
+  })
+}
+
 function initPosition() {
   const vw = window.innerWidth || 400
   const vh = window.innerHeight || 720
-  pos.x = Math.max(12, vw - 102)
-  pos.y = Math.max(88, Math.min(vh - 178, vh - 190))
+  pos.x = Math.max(12, vw - 108)
+  pos.y = Math.max(88, Math.min(vh - 180, vh - 196))
   facingRight.value = false
 }
 
-function showBubble(text, autoHideMs = 5500) {
+function showBubble(text, thought = '', autoHideMs = 5500) {
   bubbleText.value = text
+  thoughtText.value = thought
   if (bubbleTimer) clearTimeout(bubbleTimer)
   if (autoHideMs > 0 && !menuOpen.value) {
     bubbleTimer = setTimeout(() => {
-      if (!menuOpen.value) bubbleText.value = ''
+      if (!menuOpen.value) {
+        bubbleText.value = ''
+        thoughtText.value = ''
+      }
     }, autoHideMs)
   }
 }
@@ -191,21 +290,91 @@ function showBubble(text, autoHideMs = 5500) {
 function closeBubble() {
   menuOpen.value = false
   bubbleText.value = ''
+  thoughtText.value = ''
 }
 
-function squish() {
-  squishing.value = false
-  requestAnimationFrame(() => {
-    squishing.value = true
-    setTimeout(() => {
-      squishing.value = false
-    }, 520)
-  })
+function stopMovementLoops() {
+  if (wanderTimer) {
+    clearInterval(wanderTimer)
+    wanderTimer = null
+  }
+  if (followRaf) {
+    cancelAnimationFrame(followRaf)
+    followRaf = null
+  }
+}
+
+function startWanderLoop() {
+  stopMovementLoops()
+  wanderTimer = setInterval(() => {
+    if (dragging.value || menuOpen.value || breathing.value || minimized.value) return
+    const vw = window.innerWidth || 400
+    const vh = window.innerHeight || 720
+    const stepX = (Math.random() - 0.5) * 160
+    const stepY = (Math.random() - 0.5) * 60
+    const nextX = Math.max(10, Math.min(vw - 104, pos.x + stepX))
+    const nextY = Math.max(76, Math.min(vh - 148, pos.y + stepY))
+    facingRight.value = nextX >= pos.x
+    pos.x = nextX
+    pos.y = nextY
+  }, 3200)
+}
+
+function startFollowLoop() {
+  stopMovementLoops()
+  const tick = () => {
+    if (moveMode.value !== 'follow') return
+    if (!dragging.value && !menuOpen.value && !minimized.value && pointerTarget.active) {
+      const targetX = pointerTarget.x - 46
+      const targetY = pointerTarget.y - 46
+      const dx = targetX - pos.x
+      const dy = targetY - pos.y
+      const dist = Math.hypot(dx, dy)
+      // 保持 72px 舒适距离，不挡住用户点击
+      if (dist > 72) {
+        const speed = Math.min(4.2, dist * 0.045)
+        pos.x += (dx / dist) * speed
+        pos.y += (dy / dist) * speed
+        facingRight.value = dx >= 0
+      }
+    }
+    followRaf = requestAnimationFrame(tick)
+  }
+  followRaf = requestAnimationFrame(tick)
+}
+
+function setMoveMode(mode) {
+  moveMode.value = mode
+  if (mode === 'wander') {
+    startWanderLoop()
+    showBubble('开启自由散步模式！本喵去巡逻一下屏幕喵～', '左看看，右看看', 3200)
+  } else if (mode === 'follow') {
+    startFollowLoop()
+    showBubble('开启跟随鼠标模式！你去哪我跟到哪（不挡你点按钮哦）', '粘人模式启动', 3200)
+  } else {
+    stopMovementLoops()
+    showBubble('切回原地待命，乖乖在角落陪你～', '揣手手休息', 2800)
+  }
+}
+
+function feedSnack() {
+  playAction('chew', 950)
+  spawnEffect('🐟', 'snack', 1)
+  setTimeout(() => spawnEffect('💗', 'heart', 2), 380)
+  showBubble('啊呜啊呜～冻干小鱼太香啦！谢谢主人投喂喵！', '幸福值 +10，精神满满', 0)
+}
+
+function onWheelZoom(e) {
+  const delta = e.deltaY < 0 ? 0.08 : -0.08
+  scale.value = Math.round(Math.max(0.75, Math.min(1.45, scale.value + delta)) * 100) / 100
 }
 
 function onPointerDown(e) {
+  if (e.button === 2) return
   dragging.value = true
-  dragStart = { px: e.clientX, py: e.clientY, ox: pos.x, oy: pos.y, moved: false }
+  const rect = e.currentTarget.getBoundingClientRect()
+  const relY = rect.height > 0 ? (e.clientY - rect.top) / rect.height : 0.5
+  dragStart = { px: e.clientX, py: e.clientY, ox: pos.x, oy: pos.y, moved: false, relY }
   e.currentTarget.setPointerCapture?.(e.pointerId)
 }
 
@@ -218,7 +387,7 @@ function onPointerMove(e) {
   }
   const vw = window.innerWidth || 400
   const vh = window.innerHeight || 720
-  pos.x = Math.max(4, Math.min(vw - 92, dragStart.ox + dx))
+  pos.x = Math.max(4, Math.min(vw - 96, dragStart.ox + dx))
   pos.y = Math.max(64, Math.min(vh - 140, dragStart.oy + dy))
 }
 
@@ -227,20 +396,29 @@ function onPointerUp() {
   dragging.value = false
   const vw = window.innerWidth || 400
   if (dragStart.moved) {
-    // 贴近左右边缘自动吸附并翻面
-    if (pos.x + 44 < vw / 2) {
-      pos.x = 8
-      facingRight.value = true
-    } else {
-      pos.x = Math.max(8, vw - 96)
-      facingRight.value = false
+    if (moveMode.value === 'rest') {
+      if (pos.x + 46 < vw / 2) {
+        pos.x = 8
+        facingRight.value = true
+      } else {
+        pos.x = Math.max(8, vw - 100)
+        facingRight.value = false
+      }
     }
   } else {
-    // 单击：Q 弹互动 + 展开快捷菜单
-    squish()
+    // 分部位互动：上半区摸头 petpet，下半区戳肚子触发戳戳链
     pokeCount.value += 1
     menuOpen.value = !menuOpen.value
-    showBubble(pokeLines[(pokeCount.value - 1) % pokeLines.length], 0)
+    if (dragStart.relY < 0.48) {
+      playAction('petpet', 620)
+      spawnEffect('💗', 'heart', 2)
+      const pick = petpetLines[(pokeCount.value - 1) % petpetLines.length]
+      showBubble(pick.text, pick.thought, 0)
+    } else {
+      playAction('squish', 520)
+      const pick = pokeChainLines[(pokeCount.value - 1) % pokeChainLines.length]
+      showBubble(pick.text, pick.thought, 0)
+    }
   }
 }
 
@@ -262,7 +440,7 @@ async function syncStatus() {
       petMood.value = 'calm'
     }
   } catch {
-    // 未登录或离线时保持静默
+    // 忽略未登录状态
   }
 }
 
@@ -275,8 +453,9 @@ async function lightSparkFromPet() {
   try {
     const spark = await apiRequest('/spark/checkin', { method: 'POST' })
     petMood.value = 'spark'
-    squish()
-    showBubble(`火花已续上！已连续陪伴 ${spark.current_streak} 天 🔥`, 0)
+    playAction('petpet', 650)
+    spawnEffect('🔥', 'heart', 2)
+    showBubble(`火花已续上！已连续陪伴 ${spark.current_streak} 天 🔥`, '今天也有好好照顾自己', 0)
   } catch (e) {
     showBubble(e.message || '点亮失败，请稍后再试')
   } finally {
@@ -306,13 +485,13 @@ async function voiceCompanionFromPet() {
     const res = await apiRequest('/companion/chat', {
       method: 'POST',
       body: JSON.stringify({
-        message: '戳了一下桌宠大肥鱼，给我一句贴合当前状态的轻松鼓励吧',
+        message: '摸了一下桌宠小猫，给我一句贴合当前状态的轻松鼓励吧',
         history: [],
         mode: 'earphone_brief'
       })
     })
-    squish()
-    showBubble(res.reply, 0)
+    playAction('squish', 520)
+    showBubble(res.reply, '已结合你的近期状态生成', 0)
     const blob = await apiFetchBlob('/companion/tts', {
       method: 'POST',
       body: JSON.stringify({ text: res.reply })
@@ -322,7 +501,7 @@ async function voiceCompanionFromPet() {
     petAudio.onended = () => stopPetAudio()
     await petAudio.play().catch(() => {})
   } catch {
-    showBubble('暂时没连上语音服务，先深呼吸放松一下吧～', 0)
+    showBubble('暂时没连上语音服务，先深呼吸放松一下吧～', '', 0)
   } finally {
     busy.value = false
   }
@@ -331,9 +510,9 @@ async function voiceCompanionFromPet() {
 function toggleBreathing() {
   breathing.value = !breathing.value
   if (breathing.value) {
-    showBubble('跟着光环慢慢来：吸气 4 秒… 呼气 4 秒… 肩膀放下来～', 0)
+    showBubble('跟着光环慢慢来：吸气 4 秒… 呼气 4 秒… 肩膀放下来～', '呼噜呼噜同步呼吸中', 0)
   } else {
-    showBubble('呼～是不是松快一点啦？', 3500)
+    showBubble('呼～是不是松快一点啦？', '', 3500)
   }
 }
 
@@ -341,57 +520,80 @@ function handleToggleEvent(ev) {
   enabled.value = Boolean(ev.detail)
 }
 
+function handleWindowPointerMove(e) {
+  pointerTarget = { x: e.clientX, y: e.clientY, active: true }
+}
+
 onMounted(() => {
   initPosition()
   syncStatus()
   window.addEventListener('mindmate-pet-toggle', handleToggleEvent)
+  window.addEventListener('pointermove', handleWindowPointerMove, { passive: true })
 })
 
 onBeforeUnmount(() => {
+  stopMovementLoops()
   stopPetAudio()
   if (bubbleTimer) clearTimeout(bubbleTimer)
+  if (animTimer) clearTimeout(animTimer)
   window.removeEventListener('mindmate-pet-toggle', handleToggleEvent)
+  window.removeEventListener('pointermove', handleWindowPointerMove)
 })
 </script>
 
 <style scoped>
 @keyframes mm-fish-bob {
   0%, 100% { transform: translateY(0px); }
-  50% { transform: translateY(-5px); }
+  50% { transform: translateY(-4px); }
+}
+@keyframes mm-cat-walk {
+  0%, 100% { transform: translateY(0px) rotate(-2deg); }
+  50% { transform: translateY(-6px) rotate(2deg); }
 }
 @keyframes mm-fish-sleep {
-  0%, 100% { transform: translateY(2px) rotate(3deg); }
-  50% { transform: translateY(6px) rotate(6deg); }
+  0%, 100% { transform: translateY(2px) rotate(2deg); }
+  50% { transform: translateY(5px) rotate(4deg); }
 }
 @keyframes mm-fish-puff {
-  0%, 100% { transform: scale(1.03); }
-  50% { transform: scale(1.09); }
-}
-@keyframes mm-fish-tail {
-  0%, 100% { transform: rotate(-10deg); }
-  50% { transform: rotate(12deg); }
-}
-@keyframes mm-fish-fin {
-  0%, 100% { transform: rotate(-6deg); }
-  50% { transform: rotate(14deg); }
+  0%, 100% { transform: scale(1.02); }
+  50% { transform: scale(1.07); }
 }
 @keyframes mm-fish-squish {
   0% { transform: scale(1, 1); }
-  28% { transform: scale(1.18, 0.84); }
-  60% { transform: scale(0.92, 1.12); }
+  28% { transform: scale(1.16, 0.85); }
+  60% { transform: scale(0.93, 1.1); }
   100% { transform: scale(1, 1); }
 }
-@keyframes mm-fish-bubble {
-  0% { transform: translateY(0); opacity: 0; }
-  25% { opacity: 0.85; }
-  100% { transform: translateY(-28px); opacity: 0; }
+@keyframes mm-cat-petpet {
+  0%, 100% { transform: scale(1, 1); }
+  25% { transform: scale(1.14, 0.84) translateY(5px); }
+  50% { transform: scale(0.96, 1.05) translateY(-1px); }
+  75% { transform: scale(1.12, 0.86) translateY(4px); }
+}
+@keyframes mm-cat-chew {
+  0%, 100% { transform: scale(1, 1) rotate(0deg); }
+  20% { transform: scale(1.08, 0.92) rotate(-4deg); }
+  40% { transform: scale(0.95, 1.06) rotate(4deg); }
+  60% { transform: scale(1.07, 0.93) rotate(-3deg); }
+  80% { transform: scale(0.97, 1.04) rotate(3deg); }
+}
+@keyframes mm-heart-rise {
+  0% { transform: translate(-50%, 6px) scale(0.7); opacity: 0; }
+  25% { opacity: 1; }
+  100% { transform: translate(-50%, -36px) scale(1.15); opacity: 0; }
+}
+@keyframes mm-snack-drop {
+  0% { transform: translate(-50%, -34px) scale(1.1) rotate(-18deg); opacity: 0; }
+  25% { opacity: 1; }
+  100% { transform: translate(-50%, 24px) scale(0.45) rotate(12deg); opacity: 0; }
 }
 .fish-normal-bob { animation: mm-fish-bob 2.8s ease-in-out infinite; }
+.cat-walk-bob { animation: mm-cat-walk 0.65s ease-in-out infinite; }
 .fish-sleep-bob { animation: mm-fish-sleep 4s ease-in-out infinite; }
 .fish-puff-bob { animation: mm-fish-puff 1.6s ease-in-out infinite; }
-.cat-tail { transform-origin: 54px 136px; animation: mm-fish-tail 1.4s ease-in-out infinite; }
-.fish-tail { transform-origin: 56px 84px; animation: mm-fish-tail 0.9s ease-in-out infinite; }
-.fish-fin { transform-origin: 118px 104px; animation: mm-fish-fin 1.2s ease-in-out infinite; }
 .fish-pet-squish { animation: mm-fish-squish 0.5s cubic-bezier(0.22, 1, 0.36, 1); }
-.fish-bubble { animation: mm-fish-bubble 2.4s ease-out infinite; }
+.cat-petpet { animation: mm-cat-petpet 0.62s ease-in-out; }
+.cat-chew { animation: mm-cat-chew 0.9s ease-in-out; }
+.cat-heart-rise { animation: mm-heart-rise 0.9s ease-out forwards; }
+.cat-snack-drop { animation: mm-snack-drop 0.65s ease-in forwards; }
 </style>
