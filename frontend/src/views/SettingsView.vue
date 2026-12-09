@@ -121,7 +121,7 @@
       </label>
 
       <label class="flex items-center justify-between text-sm text-ink rounded-2xl bg-canvas px-4 py-3">
-        <span>显示悬浮陪伴桌宠（大肥鱼）</span>
+        <span>显示悬浮陪伴桌宠（小橘猫）</span>
         <input type="checkbox" v-model="petEnabled" @change="togglePet" class="h-5 w-5 accent-brand-600" />
       </label>
 
@@ -204,7 +204,7 @@ const petEnabled = ref(localStorage.getItem('mindmate_pet_enabled') !== 'false')
 function togglePet() {
   localStorage.setItem('mindmate_pet_enabled', petEnabled.value ? 'true' : 'false')
   window.dispatchEvent(new CustomEvent('mindmate-pet-toggle', { detail: petEnabled.value }))
-  message.value = petEnabled.value ? '已开启悬浮桌宠大肥鱼' : '已隐藏悬浮桌宠大肥鱼'
+  message.value = petEnabled.value ? '已开启悬浮桌宠小橘猫' : '已隐藏悬浮桌宠小橘猫'
 }
 const preferenceCategories = [
   { value: 'rest', label: '休息' },

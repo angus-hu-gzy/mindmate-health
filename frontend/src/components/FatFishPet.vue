@@ -1,14 +1,14 @@
 <template>
   <div v-if="enabled" class="fixed inset-0 pointer-events-none z-40">
-    <!-- 收起态：贴边小鱼尾拉环 -->
+    <!-- 收起态：贴边小猫耳拉环 -->
     <button
       v-if="minimized"
       @click="minimized = false"
-      title="呼出大肥鱼陪伴桌宠"
-      class="pointer-events-auto fixed right-0 bottom-28 flex items-center gap-1 pl-2.5 pr-2 py-2 rounded-l-full bg-surface/95 border border-r-0 border-line shadow-float text-xs text-brand-700 font-medium hover:pr-3 transition-all"
+      title="呼出小猫陪伴桌宠"
+      class="pointer-events-auto fixed right-0 bottom-28 flex items-center gap-1.5 pl-2.5 pr-2 py-2 rounded-l-full bg-surface/95 border border-r-0 border-line shadow-float text-xs text-warm-700 font-medium hover:pr-3 transition-all"
     >
-      <span class="w-2.5 h-2.5 rounded-full bg-sky-400"></span>
-      <span>大肥鱼</span>
+      <span class="w-2.5 h-2.5 rounded-full bg-amber-400"></span>
+      <span>小猫</span>
     </button>
 
     <!-- 展开态：可拖拽、自动贴边翻面的悬浮大肥鱼 -->
@@ -81,7 +81,7 @@
         style="animation-duration: 3.6s"
       ></div>
 
-      <!-- 大肥鱼本体 SVG（Q 版胖蓝鲸手绘描边风，按吸附方向自动水平翻面） -->
+      <!-- 糯米团子小橘猫 SVG（按吸附方向自动水平翻面） -->
       <div
         class="relative cursor-grab active:cursor-grabbing"
         :class="motionClass"
@@ -89,138 +89,123 @@
       >
         <svg
           :class="squishing ? 'fish-pet-squish' : ''"
-          width="96"
-          height="78"
-          viewBox="0 0 240 190"
+          width="86"
+          height="84"
+          viewBox="0 0 200 195"
           fill="none"
           xmlns="http://www.w3.org/2000/svg"
-          class="drop-shadow-[0_8px_16px_rgba(14,116,144,0.22)]"
+          class="drop-shadow-[0_8px_14px_rgba(120,83,42,0.18)]"
         >
-          <!-- 浮升小泡泡 -->
-          <g v-if="petMood !== 'sleepy'" class="fish-bubble">
-            <circle cx="204" cy="54" r="6.5" fill="#E0F2FE" stroke="#38BDF8" stroke-width="2" />
-            <circle cx="202" cy="52" r="2" fill="#FFFFFF" />
-            <circle cx="216" cy="34" r="4" fill="#E0F2FE" stroke="#7DD3FC" stroke-width="1.6" />
-          </g>
-
-          <!-- 圆润小鲸尾 -->
-          <g class="fish-tail">
+          <!-- 摇摇晃晃的翘尾巴 -->
+          <g class="cat-tail">
             <path
-              d="M64 108 C42 96, 22 72, 34 62 C44 54, 58 74, 68 92 C58 106, 46 130, 32 126 C20 122, 36 106, 64 108 Z"
-              fill="url(#mmTailGrad)"
-              stroke="#1B4965"
-              stroke-width="4.5"
+              d="M52 142 C24 136, 18 104, 34 94 C44 88, 52 98, 44 108 C38 116, 44 126, 58 130"
+              stroke="#F59E0B"
+              stroke-width="14"
               stroke-linecap="round"
-              stroke-linejoin="round"
+              fill="none"
             />
-          </g>
-
-          <!-- 背后小侧鳍 -->
-          <path
-            d="M170 132 C184 142, 186 156, 174 157 C164 158, 158 146, 162 135 Z"
-            fill="#38BDF8"
-            stroke="#1B4965"
-            stroke-width="4"
-            stroke-linejoin="round"
-          />
-
-          <!-- 超圆滚滚 Q 版大肥鱼/小蓝鲸身体轮廓 -->
-          <path
-            d="M62 110 C60 66, 98 34, 146 36 C192 38, 214 68, 212 108 C210 144, 180 158, 134 158 C92 158, 64 140, 62 110 Z"
-            fill="url(#mmWhaleGrad)"
-            stroke="#1B4965"
-            stroke-width="4.8"
-            stroke-linejoin="round"
-          />
-
-          <!-- 顶部水润高光 -->
-          <ellipse cx="128" cy="56" rx="28" ry="10" transform="rotate(-10 128 56)" fill="#FFFFFF" fill-opacity="0.38" />
-          <circle cx="164" cy="54" r="4.5" fill="#FFFFFF" fill-opacity="0.45" />
-
-          <!-- 奶油白圆肚皮（带温柔波浪纹） -->
-          <path
-            d="M84 128 C108 118, 156 118, 198 128 C186 149, 162 155, 134 155 C108 155, 92 146, 84 128 Z"
-            fill="#FFFDF7"
-          />
-          <path
-            d="M116 135 Q122 141 128 135 M138 137 Q144 143 150 137 M160 135 Q166 141 172 135"
-            stroke="#BAE6FD"
-            stroke-width="2.6"
-            stroke-linecap="round"
-            fill="none"
-          />
-
-          <!-- 前面可爱小短鳍 -->
-          <g class="fish-fin">
             <path
-              d="M126 118 C108 126, 102 146, 116 150 C128 153, 140 138, 136 122 Z"
-              fill="#60A5FA"
-              stroke="#1B4965"
-              stroke-width="4.2"
-              stroke-linejoin="round"
+              d="M52 142 C24 136, 18 104, 34 94 C44 88, 52 98, 44 108"
+              stroke="#451A03"
+              stroke-width="3.8"
+              stroke-linecap="round"
+              fill="none"
             />
           </g>
 
-          <!-- 粉嫩圆腮红 -->
-          <ellipse cx="164" cy="112" rx="11" ry="6.5" fill="#FDA4AF" fill-opacity="0.65" />
+          <!-- 左猫耳 -->
+          <path
+            d="M56 78 L46 32 C45 26, 53 23, 58 27 L90 52 Z"
+            fill="#FDBA74"
+            stroke="#451A03"
+            stroke-width="4.2"
+            stroke-linejoin="round"
+          />
+          <path d="M60 66 L54 39 L78 55 Z" fill="#FBCFE8" />
 
-          <!-- 眼睛（按真实状态切换） -->
+          <!-- 右猫耳 -->
+          <path
+            d="M144 78 L154 32 C155 26, 147 23, 142 27 L110 52 Z"
+            fill="#FDBA74"
+            stroke="#451A03"
+            stroke-width="4.2"
+            stroke-linejoin="round"
+          />
+          <path d="M140 66 L146 39 L122 55 Z" fill="#FBCFE8" />
+
+          <!-- 圆滚滚糯米团子身体 -->
+          <path
+            d="M42 126 C40 76, 62 46, 100 46 C138 46, 160 76, 158 126 C157 162, 136 172, 100 172 C64 172, 43 162, 42 126 Z"
+            fill="#FFFBF2"
+            stroke="#451A03"
+            stroke-width="4.4"
+            stroke-linejoin="round"
+          />
+
+          <!-- 头顶温柔橘猫花纹 -->
+          <path d="M84 48 C92 46, 108 46, 116 48 C113 62, 87 62, 84 48 Z" fill="#FDBA74" />
+          <path d="M93 48 L95 61 M100 47 L100 63 M107 48 L105 61" stroke="#EA580C" stroke-width="3" stroke-linecap="round" />
+
+          <!-- 脸颊软萌粉红腮红 -->
+          <ellipse cx="66" cy="112" rx="10" ry="5.5" fill="#FDA4AF" fill-opacity="0.65" />
+          <ellipse cx="134" cy="112" rx="10" ry="5.5" fill="#FDA4AF" fill-opacity="0.65" />
+
+          <!-- 小胡须 -->
+          <path d="M36 104 L52 107 M35 115 L51 114" stroke="#78350F" stroke-width="2.6" stroke-linecap="round" />
+          <path d="M164 104 L148 107 M165 115 L149 114" stroke="#78350F" stroke-width="2.6" stroke-linecap="round" />
+
+          <!-- 眼睛（随真实身心状态切换） -->
           <g v-if="petMood === 'sleepy'">
-            <path d="M168 95 Q178 103 188 95" stroke="#1B4965" stroke-width="4.2" stroke-linecap="round" fill="none" />
-            <text x="192" y="64" fill="#1B4965" font-size="18" font-weight="800">Zzz</text>
+            <path d="M68 98 Q77 106 86 98" stroke="#451A03" stroke-width="3.8" stroke-linecap="round" fill="none" />
+            <path d="M114 98 Q123 106 132 98" stroke="#451A03" stroke-width="3.8" stroke-linecap="round" fill="none" />
+            <text x="148" y="64" fill="#78350F" font-size="16" font-weight="800">Zzz</text>
           </g>
           <g v-else-if="petMood === 'stressed'">
-            <circle cx="178" cy="95" r="10.5" fill="#FFFFFF" stroke="#1B4965" stroke-width="3.5" />
-            <circle cx="179" cy="95" r="4" fill="#1B4965" />
-            <path d="M156 72 C156 63, 165 63, 165 72 C165 76, 160.5 80, 160.5 80 C160.5 80, 156 76, 156 72 Z" fill="#7DD3FC" stroke="#1B4965" stroke-width="2.2" />
+            <circle cx="77" cy="98" r="9" fill="#FFFFFF" stroke="#451A03" stroke-width="3.2" />
+            <circle cx="78" cy="98" r="3.5" fill="#451A03" />
+            <circle cx="123" cy="98" r="9" fill="#FFFFFF" stroke="#451A03" stroke-width="3.2" />
+            <circle cx="122" cy="98" r="3.5" fill="#451A03" />
+            <path d="M144 74 C144 66, 152 66, 152 74 C152 78, 148 81, 148 81 C148 81, 144 78, 144 74 Z" fill="#7DD3FC" stroke="#0369A1" stroke-width="2" />
           </g>
           <g v-else-if="petMood === 'spark'">
-            <path d="M168 97 Q178 85 188 97" stroke="#1B4965" stroke-width="4.4" stroke-linecap="round" fill="none" />
+            <path d="M68 100 Q77 88 86 100" stroke="#451A03" stroke-width="4" stroke-linecap="round" fill="none" />
+            <path d="M114 100 Q123 88 132 100" stroke="#451A03" stroke-width="4" stroke-linecap="round" fill="none" />
             <!-- 头顶可爱小火花 -->
             <path
-              d="M142 10 C148 0, 158 6, 155 19 C162 15, 166 27, 152 34 C139 34, 136 20, 142 10 Z"
+              d="M95 8 C100 -1, 109 4, 106 17 C113 13, 117 25, 103 32 C90 32, 88 18, 95 8 Z"
               fill="#F59E0B"
               stroke="#9A3412"
-              stroke-width="2.5"
+              stroke-width="2.4"
               stroke-linejoin="round"
             />
-            <path d="M148 18 C151 13, 155 17, 153 27 C148 29, 146 23, 148 18 Z" fill="#FEF08A" />
+            <path d="M100 16 C103 12, 106 15, 104 24 C100 26, 98 21, 100 16 Z" fill="#FEF08A" />
           </g>
           <g v-else>
-            <circle cx="178" cy="95" r="10" fill="#1B4965" />
-            <circle cx="181.5" cy="91" r="3.8" fill="#FFFFFF" />
-            <circle cx="174.5" cy="99" r="1.8" fill="#FFFFFF" />
+            <circle cx="77" cy="98" r="9" fill="#292524" />
+            <circle cx="80" cy="94.5" r="3.4" fill="#FFFFFF" />
+            <circle cx="74" cy="101.5" r="1.5" fill="#FFFFFF" />
+            <circle cx="123" cy="98" r="9" fill="#292524" />
+            <circle cx="126" cy="94.5" r="3.4" fill="#FFFFFF" />
+            <circle cx="120" cy="101.5" r="1.5" fill="#FFFFFF" />
           </g>
 
-          <!-- 可爱小猫嘴/微笑 -->
+          <!-- 粉嫩小鼻子 + 可爱 ω 猫嘴 -->
+          <path d="M96 108 L104 108 L100 113 Z" fill="#FB7185" />
           <path
-            v-if="petMood === 'stressed'"
-            d="M190 112 Q196 107 202 112"
-            stroke="#1B4965"
-            stroke-width="3.4"
+            d="M89 116 Q94.5 122 100 116 Q105.5 122 111 116"
+            stroke="#451A03"
+            stroke-width="3.2"
             stroke-linecap="round"
-            fill="none"
-          />
-          <path
-            v-else
-            d="M188 109 Q195 117 201 110"
-            stroke="#1B4965"
-            stroke-width="3.6"
-            stroke-linecap="round"
+            stroke-linejoin="round"
             fill="none"
           />
 
-          <defs>
-            <linearGradient id="mmWhaleGrad" x1="72" y1="36" x2="196" y2="152" gradientUnits="userSpaceOnUse">
-              <stop offset="0%" stop-color="#60A5FA" />
-              <stop offset="55%" stop-color="#38BDF8" />
-              <stop offset="100%" stop-color="#7DD3FC" />
-            </linearGradient>
-            <linearGradient id="mmTailGrad" x1="24" y1="62" x2="66" y2="126" gradientUnits="userSpaceOnUse">
-              <stop offset="0%" stop-color="#3B82F6" />
-              <stop offset="100%" stop-color="#38BDF8" />
-            </linearGradient>
-          </defs>
+          <!-- 两只小揣手肉垫爪爪 -->
+          <ellipse cx="76" cy="158" rx="14" ry="10" fill="#FFFBF2" stroke="#451A03" stroke-width="3.8" />
+          <ellipse cx="124" cy="158" rx="14" ry="10" fill="#FFFBF2" stroke="#451A03" stroke-width="3.8" />
+          <circle cx="76" cy="160" r="3.2" fill="#FDA4AF" />
+          <circle cx="124" cy="160" r="3.2" fill="#FDA4AF" />
         </svg>
       </div>
     </div>
@@ -254,19 +239,19 @@ let petAudio = null
 let petAudioUrl = ''
 
 const pokeLines = [
-  '咕噜～戳我圆肚皮干嘛呀！',
-  '摸鱼 5 分钟也是恢复身体电量哦～',
-  '写完这一小节，我就陪你伸个懒腰！',
-  '再戳我就要吐大泡泡啦 🫧',
-  '不管今天效率高不高，照顾好自己就已经很棒了。'
+  '喵呜～别戳我软乎乎的圆肚皮！',
+  '蹭蹭你～休息 5 分钟也是恢复身体电量喵～',
+  '写完这一小节，本喵陪你一起伸个大懒腰！',
+  '呼噜呼噜…再摸摸头我就打呼噜了 🐾',
+  '不管今天效率高不高，照顾好自己就已经很棒啦喵。'
 ]
 
 const defaultStatusLine = computed(() => {
-  if (petMood.value === 'spark') return '今天的陪伴火花已点亮！点下面可以听语音陪伴或一起深呼吸～'
-  if (petMood.value === 'stressed') return `压力均值 ${latestStress.value ?? '偏高'}，要不要跟我一起做 4 秒深呼吸？`
-  if (petMood.value === 'sleepy') return `身体电量偏低（${latestBattery.value ?? '不足'}），别硬撑啦，记得早点休息。`
-  if (latestBattery.value != null) return `当前身体电量 ${latestBattery.value}，随时点我聊两句或续火花～`
-  return '我是你的 MindMate 大肥鱼，可以拖着我贴边走，也可以点我互动～'
+  if (petMood.value === 'spark') return '喵！今天的陪伴火花已点亮，点下面可以听语音陪伴或一起深呼吸～'
+  if (petMood.value === 'stressed') return `压力均值 ${latestStress.value ?? '偏高'}，要不要跟小猫一起做 4 秒深呼吸？`
+  if (petMood.value === 'sleepy') return `身体电量偏低（${latestBattery.value ?? '不足'}），别硬撑啦，早点揣手手睡觉喵。`
+  if (latestBattery.value != null) return `当前身体电量 ${latestBattery.value}，随时点我聊两句或续火花喵～`
+  return '我是你的 MindMate 小橘猫，可以拖着我贴边走，也可以点我互动喵～'
 })
 
 const motionClass = computed(() => {
@@ -494,6 +479,7 @@ onBeforeUnmount(() => {
 .fish-normal-bob { animation: mm-fish-bob 2.8s ease-in-out infinite; }
 .fish-sleep-bob { animation: mm-fish-sleep 4s ease-in-out infinite; }
 .fish-puff-bob { animation: mm-fish-puff 1.6s ease-in-out infinite; }
+.cat-tail { transform-origin: 54px 136px; animation: mm-fish-tail 1.4s ease-in-out infinite; }
 .fish-tail { transform-origin: 56px 84px; animation: mm-fish-tail 0.9s ease-in-out infinite; }
 .fish-fin { transform-origin: 118px 104px; animation: mm-fish-fin 1.2s ease-in-out infinite; }
 .fish-pet-squish { animation: mm-fish-squish 0.5s cubic-bezier(0.22, 1, 0.36, 1); }
