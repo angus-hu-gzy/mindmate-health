@@ -49,20 +49,30 @@
       <!-- TAB 1: 自然语言轻对话 -->
       <template v-if="activeTab === 'chat'">
         <div class="rounded-3xl bg-surface p-5 shadow-soft border border-line space-y-4">
-          <!-- 耳机简短陪伴模式开关 -->
-          <div class="flex items-center justify-between rounded-2xl bg-canvas px-3.5 py-2.5 border border-line/70">
+          <!-- 耳机简短陪伴模式开关 + 清空对话 -->
+          <div class="flex items-center justify-between gap-2 rounded-2xl bg-canvas px-3.5 py-2.5 border border-line/70">
             <div class="min-w-0">
               <div class="text-xs font-medium text-ink">耳机简短语音陪伴模式</div>
-              <div class="text-[11px] text-ink-subtle">开启后回复更精炼（约 50 字），并支持一键语音朗读</div>
+              <div class="text-[11px] text-ink-subtle">开启后回复更精炼（约 50 字），并支持自动语音朗读</div>
             </div>
-            <button
-              type="button"
-              @click="earphoneMode = !earphoneMode"
-              class="shrink-0 px-3 py-1 rounded-full text-xs font-medium transition"
-              :class="earphoneMode ? 'bg-brand-600 text-white' : 'bg-surface border border-line text-ink-muted'"
-            >
-              {{ earphoneMode ? '已开启' : '未开启' }}
-            </button>
+            <div class="flex items-center gap-1.5 shrink-0">
+              <button
+                v-if="chatMessages.length"
+                type="button"
+                @click="clearChat"
+                class="px-2.5 py-1 rounded-full text-[11px] bg-surface border border-line text-ink-subtle hover:text-rose-600 transition"
+              >
+                清空对话
+              </button>
+              <button
+                type="button"
+                @click="earphoneMode = !earphoneMode"
+                class="px-3 py-1 rounded-full text-xs font-medium transition"
+                :class="earphoneMode ? 'bg-brand-600 text-white' : 'bg-surface border border-line text-ink-muted'"
+              >
+                {{ earphoneMode ? '已开启' : '未开启' }}
+              </button>
+            </div>
           </div>
 
           <!-- 快捷开场话术 -->
@@ -441,7 +451,7 @@
 </template>
 
 <script setup>
-import { onBeforeUnmount, onMounted, reactive, ref } from 'vue'
+import { onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { apiFetchBlob, apiRequest, getAuthToken } from '../api/client'
 
 const isLoggedIn = ref(Boolean(getAuthToken()))
@@ -462,15 +472,58 @@ const editForm = reactive({ title: '', duration: 10 })
 const feedbackForms = reactive({})
 const feedbackSent = reactive({})
 
-// 自然语言陪伴状态
+// 自然语言陪伴状态（按当前登录用户隔离持久化，切页/刷新不丢失）
 const chatInput = ref('')
 const chatMessages = ref([])
 const sendingChat = ref(false)
 const earphoneMode = ref(false)
+const chatStorageKey = ref('')
 const speaking = ref(false)
 const canSpeak = true
 let activeAudio = null
 let activeAudioUrl = ''
+
+function persistChat() {
+  if (!chatStorageKey.value) return
+  try {
+    localStorage.setItem(
+      chatStorageKey.value,
+      JSON.stringify({
+        earphoneMode: earphoneMode.value,
+        messages: chatMessages.value.slice(-40)
+      })
+    )
+  } catch {
+    // 忽略浏览器存储配额异常
+  }
+}
+
+function restoreChat(key) {
+  chatStorageKey.value = key
+  try {
+    const raw = localStorage.getItem(key)
+    if (!raw) return
+    const parsed = JSON.parse(raw)
+    if (Array.isArray(parsed.messages)) {
+      chatMessages.value = parsed.messages
+    }
+    if (typeof parsed.earphoneMode === 'boolean') {
+      earphoneMode.value = parsed.earphoneMode
+    }
+  } catch {
+    // 忽略损坏缓存
+  }
+}
+
+function clearChat() {
+  stopAudio()
+  chatMessages.value = []
+  if (chatStorageKey.value) {
+    localStorage.removeItem(chatStorageKey.value)
+  }
+}
+
+watch(earphoneMode, persistChat)
 
 const starterPrompts = [
   '最近复习好累，有点没动力',
@@ -533,6 +586,7 @@ async function sendChat(presetText) {
     content: m.content
   }))
   chatMessages.value.push({ role: 'user', content })
+  persistChat()
   if (!presetText) chatInput.value = ''
   sendingChat.value = true
   try {
@@ -553,6 +607,7 @@ async function sendChat(presetText) {
       evidence_used: res.evidence_used,
       device_mode: res.device_mode
     })
+    persistChat()
     if (earphoneMode.value) {
       speakText(res.reply)
     }
@@ -610,7 +665,12 @@ async function loadRecommendations() {
     return
   }
   try {
-    recommendations.value = await apiRequest('/recommendations')
+    const [me, recs] = await Promise.all([
+      apiRequest('/me'),
+      apiRequest('/recommendations')
+    ])
+    restoreChat(`mindmate_chat_${me.id}`)
+    recommendations.value = recs
   } catch (e) {
     error.value = e.message
   }

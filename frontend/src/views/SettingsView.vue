@@ -377,8 +377,19 @@ async function handleDeleteAccount() {
   }
 }
 
+function clearLocalChatCache() {
+  try {
+    Object.keys(localStorage)
+      .filter((k) => k.startsWith('mindmate_chat_'))
+      .forEach((k) => localStorage.removeItem(k))
+  } catch {
+    // ignore
+  }
+}
+
 function logout() {
   setAuthToken('')
+  clearLocalChatCache()
   token.value = ''
   profile.value = null
   prefs.value = null
