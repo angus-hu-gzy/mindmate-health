@@ -34,7 +34,12 @@
       v-if="!minimized"
       ref="petRef"
       class="pointer-events-auto fixed select-none touch-none"
-      :style="{ left: `${pos.x}px`, top: `${pos.y}px` }"
+      :style="{
+        left: '0px',
+        top: '0px',
+        transform: `translate3d(${pos.x.toFixed(1)}px, ${pos.y.toFixed(1)}px, 0)`,
+        willChange: 'transform'
+      }"
       @pointerdown="onPointerDown"
       @pointermove="onPointerMove"
       @pointerup="onPointerUp"
@@ -166,8 +171,8 @@
           :src="currentSpriteSrc"
           alt="MindMate 陪伴小猫"
           draggable="false"
-          :class="[actionAnimClass, isWalking ? 'w-[108px]' : 'w-[92px]']"
-          class="h-auto select-none pointer-events-none drop-shadow-[0_8px_16px_rgba(120,83,42,0.22)]"
+          :class="[actionAnimClass, 'h-[90px] w-auto']"
+          class="select-none pointer-events-none drop-shadow-[0_8px_16px_rgba(120,83,42,0.22)]"
         />
       </div>
 
@@ -199,7 +204,6 @@ const PAUSE_THRESHOLD_MS = 150
 const SAMPLE_WINDOW_MS = 180
 const BOUNCE_DURATION_MS = 220
 const BOUNCE_C1 = 1.70158
-const WALK_EASE = 0.085
 
 const modeOptions = [
   { value: 'rest', label: '待命' },
@@ -232,11 +236,7 @@ const facingRight = ref(true)
 const dragging = ref(false)
 const flying = ref(false)
 const isWalking = ref(false)
-const walkFrameIdx = ref(0)
-const currentSpriteSrc = computed(() => {
-  if (!isWalking.value) return '/pet-cat.png'
-  return walkFrameIdx.value === 0 ? '/pet-cat-walk.png' : '/pet-cat-walk-2.png'
-})
+const currentSpriteSrc = computed(() => (isWalking.value ? '/pet-cat-walk.png' : '/pet-cat.png'))
 const dyn = reactive({
   scaleX: 1,
   scaleY: 1,
@@ -353,7 +353,7 @@ function spawnEffect(emoji, kind = 'heart', count = 1) {
 
 function spawnPawPrint() {
   const now = Date.now()
-  if (now - lastPawAt < 260) return
+  if (now - lastPawAt < 420) return
   lastPawAt = now
   const id = ++fxSeq
   const rot = (facingRight.value ? 18 : -18) + Math.round((Math.random() - 0.5) * 18)
@@ -464,25 +464,25 @@ function stepEngine(nowMs) {
         triggerLandingBounce(360)
       }
     } else if (moveMode.value === 'follow' && !menuOpen.value && pointerTarget.active) {
-      // 跟随鼠标：位移耦合步态
+      // 跟随鼠标：dt 归一化位移耦合步态 + 距离滞回 + 水平方向死区
       const tx = Math.max(b.minX, Math.min(b.maxX, pointerTarget.x - PET_W / 2))
       const ty = Math.max(b.minY, Math.min(b.maxY, pointerTarget.y - PET_H / 2))
       const dx = tx - pos.x
       const dy = ty - pos.y
       const dist = Math.hypot(dx, dy)
-      if (dist > 74) {
+      const keepWalking = isWalking.value ? dist > 68 : dist > 92
+      if (keepWalking) {
         walkingNow = true
-        const step = Math.min(5.2, Math.max(1.2, dist * WALK_EASE))
-        const mx = (dx / dist) * step
-        const my = (dy / dist) * step
-        pos.x += mx
-        pos.y += my
-        facingRight.value = dx >= 0
-        walkPhase += step * 0.24
+        const speed = Math.min(210, Math.max(85, dist * 2.1))
+        const move = Math.min(dist - 64, speed * dt)
+        pos.x += (dx / dist) * move
+        pos.y += (dy / dist) * move
+        if (Math.abs(dx) > 14) facingRight.value = dx > 0
+        walkPhase += move * 0.068
         const stride = Math.abs(Math.sin(walkPhase))
-        targetOffsetY = -stride * 9
-        targetScaleY = 0.95 + stride * 0.08
-        targetTilt = Math.sin(walkPhase) * 4.5
+        targetOffsetY = -stride * 3.5
+        targetScaleY = 0.985 + stride * 0.03
+        targetTilt = Math.sin(walkPhase) * 2.0
         spawnPawPrint()
       }
     } else if (moveMode.value === 'wander' && !menuOpen.value && !breathing.value) {
@@ -498,17 +498,18 @@ function stepEngine(nowMs) {
         const dx = wanderTarget.x - pos.x
         const dy = wanderTarget.y - pos.y
         const dist = Math.hypot(dx, dy)
-        if (dist > 6) {
+        if (dist > 8) {
           walkingNow = true
-          const step = Math.min(3.4, Math.max(1.0, dist * 0.055))
-          pos.x += (dx / dist) * step
-          pos.y += (dy / dist) * step
-          facingRight.value = dx >= 0
-          walkPhase += step * 0.26
+          const speed = Math.min(115, Math.max(58, dist * 1.4))
+          const move = Math.min(dist, speed * dt)
+          pos.x += (dx / dist) * move
+          pos.y += (dy / dist) * move
+          if (Math.abs(dx) > 14) facingRight.value = dx > 0
+          walkPhase += move * 0.072
           const stride = Math.abs(Math.sin(walkPhase))
-          targetOffsetY = -stride * 8
-          targetScaleY = 0.96 + stride * 0.07
-          targetTilt = Math.sin(walkPhase) * 4.0
+          targetOffsetY = -stride * 3.0
+          targetScaleY = 0.988 + stride * 0.024
+          targetTilt = Math.sin(walkPhase) * 1.8
           spawnPawPrint()
         } else {
           wanderTarget = null
@@ -554,17 +555,19 @@ function stepEngine(nowMs) {
     }
 
     isWalking.value = walkingNow
-    if (walkingNow) {
-      walkFrameIdx.value = Math.floor(walkPhase / 1.6) % 2
+    if (!walkingNow) {
+      walkPhase = 0
     }
 
-    // 体积守恒（scaleX * scaleY ≈ 1）
+    // 体积守恒（scaleX * scaleY ≈ 1）+ 帧率无关指数平滑
     const clampedY = Math.max(0.58, Math.min(1.16, targetScaleY))
     const clampedX = Math.max(0.84, Math.min(1.38, 1 / Math.sqrt(clampedY)))
-    dyn.scaleY += (clampedY - dyn.scaleY) * 0.35
-    dyn.scaleX += (clampedX - dyn.scaleX) * 0.35
-    dyn.offsetY += (targetOffsetY - dyn.offsetY) * 0.35
-    dyn.tiltDeg += (targetTilt - dyn.tiltDeg) * 0.28
+    const alpha = 1 - Math.exp(-15 * dt)
+    const alphaTilt = 1 - Math.exp(-12 * dt)
+    dyn.scaleY += (clampedY - dyn.scaleY) * alpha
+    dyn.scaleX += (clampedX - dyn.scaleX) * alpha
+    dyn.offsetY += (targetOffsetY - dyn.offsetY) * alpha
+    dyn.tiltDeg += (targetTilt - dyn.tiltDeg) * alphaTilt
   }
 
   mainRaf = requestAnimationFrame(stepEngine)
@@ -772,7 +775,7 @@ function handleWindowPointerMove(e) {
 }
 
 onMounted(() => {
-  ;['/pet-cat.png', '/pet-cat-walk.png', '/pet-cat-walk-2.png'].forEach((src) => {
+  ;['/pet-cat.png', '/pet-cat-walk.png'].forEach((src) => {
     const img = new Image()
     img.src = src
   })
