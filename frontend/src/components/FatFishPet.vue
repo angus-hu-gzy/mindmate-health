@@ -163,11 +163,11 @@
         </span>
 
         <img
-          src="/pet-cat.png"
+          :src="currentSpriteSrc"
           alt="MindMate 陪伴小猫"
           draggable="false"
-          :class="actionAnimClass"
-          class="w-[92px] h-auto select-none pointer-events-none drop-shadow-[0_8px_16px_rgba(120,83,42,0.22)]"
+          :class="[actionAnimClass, isWalking ? 'w-[108px]' : 'w-[92px]']"
+          class="h-auto select-none pointer-events-none drop-shadow-[0_8px_16px_rgba(120,83,42,0.22)]"
         />
       </div>
 
@@ -231,6 +231,12 @@ const pos = reactive({ x: 16, y: 420 })
 const facingRight = ref(true)
 const dragging = ref(false)
 const flying = ref(false)
+const isWalking = ref(false)
+const walkFrameIdx = ref(0)
+const currentSpriteSrc = computed(() => {
+  if (!isWalking.value) return '/pet-cat.png'
+  return walkFrameIdx.value === 0 ? '/pet-cat-walk.png' : '/pet-cat-walk-2.png'
+})
 const dyn = reactive({
   scaleX: 1,
   scaleY: 1,
@@ -410,6 +416,7 @@ function stepEngine(nowMs) {
     let targetScaleY = 1
     let targetOffsetY = 0
     let targetTilt = 0
+    let walkingNow = false
 
     if (dragging.value) {
       // 拎起来时微微拉长并随拖动速度轻轻摇晃
@@ -464,6 +471,7 @@ function stepEngine(nowMs) {
       const dy = ty - pos.y
       const dist = Math.hypot(dx, dy)
       if (dist > 74) {
+        walkingNow = true
         const step = Math.min(5.2, Math.max(1.2, dist * WALK_EASE))
         const mx = (dx / dist) * step
         const my = (dy / dist) * step
@@ -472,13 +480,13 @@ function stepEngine(nowMs) {
         facingRight.value = dx >= 0
         walkPhase += step * 0.24
         const stride = Math.abs(Math.sin(walkPhase))
-        targetOffsetY = -stride * 11
-        targetScaleY = 0.94 + stride * 0.11
-        targetTilt = Math.sin(walkPhase) * 7.5
+        targetOffsetY = -stride * 9
+        targetScaleY = 0.95 + stride * 0.08
+        targetTilt = Math.sin(walkPhase) * 4.5
         spawnPawPrint()
       }
     } else if (moveMode.value === 'wander' && !menuOpen.value && !breathing.value) {
-      // 自由散步：到达目标后停顿 2.2~4s 再选新目标，走动时步态与位移严格耦合
+      // 自由散步：到达目标后停顿 2.2~4s 再选新目标，走动时自动切侧面走路图
       const now = Date.now()
       if (!wanderTarget && now >= nextWanderPickAt) {
         wanderTarget = {
@@ -491,15 +499,16 @@ function stepEngine(nowMs) {
         const dy = wanderTarget.y - pos.y
         const dist = Math.hypot(dx, dy)
         if (dist > 6) {
+          walkingNow = true
           const step = Math.min(3.4, Math.max(1.0, dist * 0.055))
           pos.x += (dx / dist) * step
           pos.y += (dy / dist) * step
           facingRight.value = dx >= 0
           walkPhase += step * 0.26
           const stride = Math.abs(Math.sin(walkPhase))
-          targetOffsetY = -stride * 9.5
-          targetScaleY = 0.95 + stride * 0.09
-          targetTilt = Math.sin(walkPhase) * 6.5
+          targetOffsetY = -stride * 8
+          targetScaleY = 0.96 + stride * 0.07
+          targetTilt = Math.sin(walkPhase) * 4.0
           spawnPawPrint()
         } else {
           wanderTarget = null
@@ -542,6 +551,11 @@ function stepEngine(nowMs) {
         const back = 1 + (BOUNCE_C1 + 1) * inv * inv * inv + BOUNCE_C1 * inv * inv
         targetScaleY = bounceState.minScaleY + (1 - bounceState.minScaleY) * back
       }
+    }
+
+    isWalking.value = walkingNow
+    if (walkingNow) {
+      walkFrameIdx.value = Math.floor(walkPhase / 1.6) % 2
     }
 
     // 体积守恒（scaleX * scaleY ≈ 1）
@@ -758,6 +772,10 @@ function handleWindowPointerMove(e) {
 }
 
 onMounted(() => {
+  ;['/pet-cat.png', '/pet-cat-walk.png', '/pet-cat-walk-2.png'].forEach((src) => {
+    const img = new Image()
+    img.src = src
+  })
   initPosition()
   syncStatus()
   mainRaf = requestAnimationFrame(stepEngine)
