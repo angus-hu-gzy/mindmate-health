@@ -168,12 +168,26 @@
         </span>
 
         <img
-          :src="currentSpriteSrc"
+          v-if="!isWalking"
+          src="/pet-cat.png"
           alt="MindMate 陪伴小猫"
           draggable="false"
           :class="[actionAnimClass, 'h-[90px] w-auto']"
           class="select-none pointer-events-none drop-shadow-[0_8px_16px_rgba(120,83,42,0.22)]"
         />
+        <!-- 行走态：6 图层 60fps 分件骨骼动画（尾巴 + 四条腿交替迈步） -->
+        <div
+          v-else
+          :class="actionAnimClass"
+          class="relative h-[90px] w-[110px] select-none pointer-events-none drop-shadow-[0_8px_16px_rgba(120,83,42,0.22)]"
+        >
+          <img src="/pet-parts/tail.png" alt="" draggable="false" class="absolute inset-0 w-full h-full object-contain" :style="rigStyles.tail" />
+          <img src="/pet-parts/leg-rb.png" alt="" draggable="false" class="absolute inset-0 w-full h-full object-contain" :style="rigStyles.legRb" />
+          <img src="/pet-parts/leg-rf.png" alt="" draggable="false" class="absolute inset-0 w-full h-full object-contain" :style="rigStyles.legRf" />
+          <img src="/pet-parts/body.png" alt="MindMate 陪伴小猫" draggable="false" class="absolute inset-0 w-full h-full object-contain" :style="rigStyles.body" />
+          <img src="/pet-parts/leg-lb.png" alt="" draggable="false" class="absolute inset-0 w-full h-full object-contain" :style="rigStyles.legLb" />
+          <img src="/pet-parts/leg-lf.png" alt="" draggable="false" class="absolute inset-0 w-full h-full object-contain" :style="rigStyles.legLf" />
+        </div>
       </div>
 
       <!-- 脚底物理阴影（随高度与跳跃实时缩放淡化） -->
@@ -236,7 +250,47 @@ const facingRight = ref(true)
 const dragging = ref(false)
 const flying = ref(false)
 const isWalking = ref(false)
-const currentSpriteSrc = computed(() => (isWalking.value ? '/pet-cat-walk.png' : '/pet-cat.png'))
+const rig = reactive({ phase: 0 })
+const rigStyles = computed(() => {
+  const s = Math.sin(rig.phase)
+  const c = Math.cos(rig.phase)
+  const lfAng = s * 17.5
+  const lfLift = Math.max(0, -c) * -1.4
+  const rfAng = 8.0 - s * 16.5
+  const rfLift = Math.max(0, c) * -1.4
+  const lbAng = -2.0 - s * 15.0
+  const lbLift = Math.max(0, c) * -1.2
+  const rbAng = 6.0 + s * 15.5
+  const rbLift = Math.max(0, -c) * -1.2
+  const tailAng = s * 6.5
+  const bodyDy = -Math.abs(s) * 0.9
+
+  return {
+    tail: {
+      transformOrigin: '20.8% 42.0%',
+      transform: `rotate(${tailAng.toFixed(1)}deg)`
+    },
+    legRb: {
+      transformOrigin: '34.4% 75.3%',
+      transform: `translateY(${rbLift.toFixed(1)}px) rotate(${rbAng.toFixed(1)}deg)`
+    },
+    legRf: {
+      transformOrigin: '73.2% 72.7%',
+      transform: `translateY(${rfLift.toFixed(1)}px) rotate(${rfAng.toFixed(1)}deg)`
+    },
+    body: {
+      transform: `translateY(${bodyDy.toFixed(1)}px)`
+    },
+    legLb: {
+      transformOrigin: '17.5% 74.7%',
+      transform: `translateY(${lbLift.toFixed(1)}px) rotate(${lbAng.toFixed(1)}deg)`
+    },
+    legLf: {
+      transformOrigin: '58.5% 74.0%',
+      transform: `translateY(${lfLift.toFixed(1)}px) rotate(${lfAng.toFixed(1)}deg)`
+    }
+  }
+})
 const dyn = reactive({
   scaleX: 1,
   scaleY: 1,
@@ -478,11 +532,11 @@ function stepEngine(nowMs) {
         pos.x += (dx / dist) * move
         pos.y += (dy / dist) * move
         if (Math.abs(dx) > 14) facingRight.value = dx > 0
-        walkPhase += move * 0.068
+        walkPhase += move * 0.085
         const stride = Math.abs(Math.sin(walkPhase))
-        targetOffsetY = -stride * 3.5
-        targetScaleY = 0.985 + stride * 0.03
-        targetTilt = Math.sin(walkPhase) * 2.0
+        targetOffsetY = -stride * 2.2
+        targetScaleY = 0.988 + stride * 0.024
+        targetTilt = Math.sin(walkPhase) * 1.4
         spawnPawPrint()
       }
     } else if (moveMode.value === 'wander' && !menuOpen.value && !breathing.value) {
@@ -505,11 +559,11 @@ function stepEngine(nowMs) {
           pos.x += (dx / dist) * move
           pos.y += (dy / dist) * move
           if (Math.abs(dx) > 14) facingRight.value = dx > 0
-          walkPhase += move * 0.072
+          walkPhase += move * 0.095
           const stride = Math.abs(Math.sin(walkPhase))
-          targetOffsetY = -stride * 3.0
-          targetScaleY = 0.988 + stride * 0.024
-          targetTilt = Math.sin(walkPhase) * 1.8
+          targetOffsetY = -stride * 2.0
+          targetScaleY = 0.99 + stride * 0.02
+          targetTilt = Math.sin(walkPhase) * 1.3
           spawnPawPrint()
         } else {
           wanderTarget = null
@@ -555,8 +609,11 @@ function stepEngine(nowMs) {
     }
 
     isWalking.value = walkingNow
-    if (!walkingNow) {
+    if (walkingNow) {
+      rig.phase = walkPhase
+    } else {
       walkPhase = 0
+      rig.phase = 0
     }
 
     // 体积守恒（scaleX * scaleY ≈ 1）+ 帧率无关指数平滑
@@ -775,7 +832,15 @@ function handleWindowPointerMove(e) {
 }
 
 onMounted(() => {
-  ;['/pet-cat.png', '/pet-cat-walk.png'].forEach((src) => {
+  ;[
+    '/pet-cat.png',
+    '/pet-parts/tail.png',
+    '/pet-parts/leg-rb.png',
+    '/pet-parts/leg-rf.png',
+    '/pet-parts/body.png',
+    '/pet-parts/leg-lb.png',
+    '/pet-parts/leg-lf.png'
+  ].forEach((src) => {
     const img = new Image()
     img.src = src
   })
