@@ -229,6 +229,10 @@
           </div>
         </div>
       </div>
+
+      <p class="text-[11px] text-ink-subtle text-center leading-relaxed px-2">
+        仅作日常健康生活方式与自我调节参考，不构成医疗诊断或治疗建议。
+      </p>
     </template>
   </section>
 </template>

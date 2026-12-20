@@ -44,7 +44,15 @@ def create_recommendation(
 ):
     """Generate a recommendation from current user's consented, projected data and feedback history."""
     available_minutes = payload.available_minutes if payload else None
-    return generate_recommendation(db, current_user, available_minutes=available_minutes)
+    trigger_source = payload.trigger_source if payload else "manual"
+    focus_tag = payload.focus_tag if payload else "auto"
+    return generate_recommendation(
+        db,
+        current_user,
+        available_minutes=available_minutes,
+        trigger_source=trigger_source,
+        focus_tag=focus_tag,
+    )
 
 
 @router.get("/recommendations", response_model=list[RecommendationResponse])

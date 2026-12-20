@@ -61,6 +61,12 @@ class Recommendation(Base):
 
     user: Mapped["User"] = relationship(back_populates="recommendations")
 
+    @property
+    def agent_trace(self) -> dict | None:
+        if isinstance(self.context_snapshot, dict):
+            return self.context_snapshot.get("_agent_trace")
+        return None
+
 
 class ActionRecord(Base):
     """用户行动记录表：可关联 AI 建议或用户自主发起，并关联兴趣项。"""

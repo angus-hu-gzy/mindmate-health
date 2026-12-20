@@ -19,8 +19,40 @@ SuggestionCategory = Literal[
 class SuggestionItem(BaseModel):
     title: str = Field(min_length=1, max_length=120)
     category: SuggestionCategory
-    duration_minutes: int = Field(ge=5, le=120)
+    duration_minutes: int = Field(ge=3, le=120)
     rationale: str = Field(min_length=1, max_length=300)
+    style_tag: str | None = Field(default=None, max_length=40)
+
+
+class AgentPerceptionStep(BaseModel):
+    alert_level: Literal["normal", "attention", "burnout_alert"] = "normal"
+    headline: str = Field(min_length=1, max_length=160)
+    triggers: list[str] = Field(default_factory=list, max_length=8)
+    data_basis: str = Field(min_length=1, max_length=240)
+
+
+class AgentReasoningStep(BaseModel):
+    headline: str = Field(min_length=1, max_length=160)
+    factors: list[str] = Field(default_factory=list, max_length=8)
+
+
+class AgentInterventionStep(BaseModel):
+    micro_action_title: str = Field(min_length=1, max_length=120)
+    category: SuggestionCategory = "rest"
+    duration_minutes: int = Field(ge=3, le=120)
+    style_tag: str = Field(default="通用微行动", max_length=40)
+    action_guide: str = Field(min_length=1, max_length=300)
+    earphone_script: str = Field(min_length=1, max_length=220)
+    pet_mood_hint: Literal["calm", "stressed", "sleepy", "energetic", "spark"] = "calm"
+    pet_bubble: str = Field(min_length=1, max_length=120)
+
+
+class AgentTrace(BaseModel):
+    mode: Literal["llm", "rules"] = "rules"
+    perception: AgentPerceptionStep
+    reasoning: AgentReasoningStep
+    intervention: AgentInterventionStep
+    disclaimer: str = "仅作日常健康生活方式与自我调节参考，不构成医疗诊断或治疗建议。"
 
 
 class GeneratedInsight(BaseModel):
@@ -28,6 +60,7 @@ class GeneratedInsight(BaseModel):
     evidence: list[str] = Field(default_factory=list, max_length=8)
     uncertainty: str = Field(min_length=1, max_length=500)
     suggestions: list[SuggestionItem] = Field(default_factory=list, max_length=5)
+    agent_trace: AgentTrace | None = None
 
     @field_validator("evidence", mode="before")
     @classmethod
@@ -55,17 +88,20 @@ class RecommendationResponse(BaseModel):
     user_modified_data: dict | None
     reject_reason: str | None
     is_fallback: bool
+    agent_trace: AgentTrace | None = None
 
 
 class RecommendationGenerateRequest(BaseModel):
-    available_minutes: int | None = Field(default=None, ge=5, le=120)
+    available_minutes: int | None = Field(default=None, ge=3, le=120)
+    trigger_source: Literal["manual", "watch_anomaly", "today_card"] = "manual"
+    focus_tag: Literal["auto", "tcm_wellness", "movement", "rest", "creative"] = "auto"
 
 
 class RecommendationDecisionRequest(BaseModel):
     decision: Literal["accepted", "modified", "rejected"]
     suggestion_index: int | None = Field(default=None, ge=0, le=4)
     modified_title: str | None = Field(default=None, min_length=1, max_length=120)
-    modified_duration_minutes: int | None = Field(default=None, ge=5, le=120)
+    modified_duration_minutes: int | None = Field(default=None, ge=3, le=120)
     reject_reason: str | None = Field(default=None, max_length=500)
 
     @model_validator(mode="after")

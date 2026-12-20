@@ -93,17 +93,31 @@
       </div>
 
       <div class="pt-3 border-t border-line/80 space-y-2.5">
-        <div class="text-xs font-medium text-ink-muted">无设备体验：演示数据开关（明确标注，不混入真实基线）</div>
+        <div class="text-xs font-medium text-ink-muted">无设备体验：双剧本演示预设（明确标注 is_demo=True，不混入真实基线）</div>
+        <div class="grid grid-cols-2 gap-2">
+          <button
+            @click="handleSeedDemo('exam_burnout')"
+            class="rounded-2xl bg-amber-50 border border-amber-300/60 text-amber-900 py-2.5 px-2 text-xs font-semibold hover:bg-amber-100/80 transition"
+          >
+            期末连熬报警（7天）
+          </button>
+          <button
+            @click="handleSeedDemo('recovery_progress')"
+            class="rounded-2xl bg-brand-50 border border-brand-200 text-brand-700 py-2.5 px-2 text-xs font-semibold hover:bg-brand-100 transition"
+          >
+            微行动回升（14天）
+          </button>
+        </div>
         <div class="flex gap-2">
           <button
-            @click="handleSeedDemo"
-            class="flex-1 rounded-2xl bg-warm-100 border border-warm-600/20 text-warm-700 py-2.5 text-xs font-semibold hover:bg-warm-100/80 transition"
+            @click="handleSeedDemo('default')"
+            class="flex-1 rounded-2xl bg-warm-100 border border-warm-600/20 text-warm-700 py-2 text-xs font-medium hover:bg-warm-100/80 transition"
           >
-            加载 5 天演示数据
+            默认 5 天演示
           </button>
           <button
             @click="handleClearDemo"
-            class="flex-1 rounded-2xl bg-canvas border border-line text-ink-muted py-2.5 text-xs font-medium hover:text-ink transition"
+            class="flex-1 rounded-2xl bg-canvas border border-line text-ink-muted py-2 text-xs font-medium hover:text-ink transition"
           >
             清除演示数据
           </button>
@@ -313,11 +327,15 @@ async function handleFileUpload(event) {
   }
 }
 
-async function handleSeedDemo() {
+async function handleSeedDemo(scenario = 'default') {
   error.value = ''
   message.value = ''
   try {
-    const res = await apiRequest('/demo/seed', { method: 'POST' })
+    const res = await apiRequest('/demo/seed', {
+      method: 'POST',
+      body: JSON.stringify({ scenario })
+    })
+    window.dispatchEvent(new CustomEvent('mindmate-status-updated'))
     message.value = res.message
   } catch (e) {
     error.value = e.message
@@ -329,6 +347,7 @@ async function handleClearDemo() {
   message.value = ''
   try {
     const res = await apiRequest('/demo/clear', { method: 'DELETE' })
+    window.dispatchEvent(new CustomEvent('mindmate-status-updated'))
     message.value = `已清除演示数据（指标 ${res.deleted_metrics} 条，活动 ${res.deleted_activities} 条）`
   } catch (e) {
     error.value = e.message

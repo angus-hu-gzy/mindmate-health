@@ -827,6 +827,29 @@ function handleToggleEvent(ev) {
   enabled.value = Boolean(ev.detail)
 }
 
+function handleStatusUpdated() {
+  syncStatus()
+}
+
+function handleAgentEvent(ev) {
+  const rec = ev.detail?.recommendation
+  const trace = rec?.agent_trace
+  if (!trace) return
+  if (minimized.value) minimized.value = false
+  const hint = trace.intervention?.pet_mood_hint
+  if (hint) petMood.value = hint
+  triggerLandingBounce(460)
+  const fxEmoji = trace.perception?.alert_level === 'burnout_alert'
+    ? '💧'
+    : trace.intervention?.style_tag === '中式轻养生'
+      ? '🌿'
+      : '🎧'
+  spawnEffect(fxEmoji, 'heart', 2)
+  const bubble = trace.intervention?.pet_bubble || '收到新的状态提醒，先照顾好自己喵～'
+  const thought = trace.perception?.headline || ''
+  showBubble(bubble, thought, 9000)
+}
+
 function handleWindowPointerMove(e) {
   pointerTarget = { x: e.clientX, y: e.clientY, active: true }
 }
@@ -848,6 +871,8 @@ onMounted(() => {
   syncStatus()
   mainRaf = requestAnimationFrame(stepEngine)
   window.addEventListener('mindmate-pet-toggle', handleToggleEvent)
+  window.addEventListener('mindmate-status-updated', handleStatusUpdated)
+  window.addEventListener('mindmate-agent-event', handleAgentEvent)
   window.addEventListener('pointermove', handleWindowPointerMove, { passive: true })
 })
 
@@ -857,6 +882,8 @@ onBeforeUnmount(() => {
   if (bubbleTimer) clearTimeout(bubbleTimer)
   if (animTimer) clearTimeout(animTimer)
   window.removeEventListener('mindmate-pet-toggle', handleToggleEvent)
+  window.removeEventListener('mindmate-status-updated', handleStatusUpdated)
+  window.removeEventListener('mindmate-agent-event', handleAgentEvent)
   window.removeEventListener('pointermove', handleWindowPointerMove)
 })
 </script>

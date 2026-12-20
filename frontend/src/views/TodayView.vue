@@ -15,20 +15,42 @@
         </p>
       </div>
 
-      <div class="flex flex-col sm:flex-row gap-2.5 pt-1">
-        <button
-          @click="quickStartDemo"
-          :disabled="startingDemo"
-          class="flex-1 rounded-2xl bg-brand-600 text-white px-5 py-3 text-sm font-medium hover:bg-brand-700 transition disabled:opacity-50"
-        >
-          {{ startingDemo ? '正在初始化体验数据...' : '一键体验演示模式' }}
-        </button>
-        <RouterLink
-          to="/settings"
-          class="inline-flex items-center justify-center rounded-2xl border border-line bg-canvas text-ink px-5 py-3 text-sm font-medium hover:bg-line/40 transition"
-        >
-          登录 / 注册
-        </RouterLink>
+      <div class="space-y-2.5 pt-1">
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+          <button
+            @click="quickStartDemo('exam_burnout')"
+            :disabled="startingDemo"
+            class="rounded-2xl bg-amber-50 border border-amber-300/70 text-amber-900 px-4 py-3 text-left hover:bg-amber-100/80 transition disabled:opacity-50"
+          >
+            <div class="text-sm font-semibold">期末连熬报警 · 7 天</div>
+            <div class="text-[11px] text-amber-800/80 mt-0.5">深睡骤降 / 心率偏高 / 主动干预</div>
+          </button>
+          <button
+            @click="quickStartDemo('recovery_progress')"
+            :disabled="startingDemo"
+            class="rounded-2xl bg-brand-50 border border-brand-200 text-brand-700 px-4 py-3 text-left hover:bg-brand-100 transition disabled:opacity-50"
+          >
+            <div class="text-sm font-semibold">微行动回升 · 14 天</div>
+            <div class="text-[11px] text-brand-700/80 mt-0.5">睡眠电量情绪正相关趋势演示</div>
+          </button>
+        </div>
+
+        <div class="flex flex-col sm:flex-row gap-2.5">
+          <button
+            @click="quickStartDemo('default')"
+            :disabled="startingDemo"
+            class="flex-1 rounded-2xl bg-brand-600 text-white px-5 py-2.5 text-sm font-medium hover:bg-brand-700 transition disabled:opacity-50"
+          >
+            {{ startingDemo ? '正在初始化体验数据...' : '一键体验默认演示（5天）' }}
+          </button>
+          <RouterLink
+            to="/settings"
+            class="inline-flex items-center justify-center rounded-2xl border border-line bg-canvas text-ink px-5 py-2.5 text-sm font-medium hover:bg-line/40 transition"
+          >
+            登录 / 注册
+          </RouterLink>
+        </div>
+        <p class="text-[11px] text-ink-subtle">演示数据明确标注 <code>is_demo=True</code>，绝不混入个人真实健康基线。</p>
       </div>
       <p v-if="errorMsg" class="text-xs text-rose-700">{{ errorMsg }}</p>
     </div>
@@ -155,6 +177,186 @@
             </div>
           </div>
         </div>
+      </div>
+
+      <!-- 0.5 双剧本演示切换条（明确标注隔离，评委 30 秒切换高潮） -->
+      <div class="rounded-3xl bg-surface px-4 py-3.5 shadow-soft border border-line space-y-2.5">
+        <div class="flex items-center justify-between gap-2">
+          <div class="text-xs font-semibold text-ink">演示剧本预设</div>
+          <span class="text-[10px] text-ink-subtle">仅写入 is_demo=True · 不影响真实基线</span>
+        </div>
+        <div class="grid grid-cols-3 gap-2">
+          <button
+            @click="switchDemoScenario('exam_burnout')"
+            :disabled="startingDemo"
+            class="rounded-2xl py-2 px-2 text-[11px] font-semibold transition border disabled:opacity-50"
+            :class="activeScenario === 'exam_burnout' ? 'bg-amber-500 text-white border-amber-500 shadow-soft' : 'bg-amber-50 text-amber-900 border-amber-200/80 hover:bg-amber-100'"
+          >
+            期末连熬 · 7天
+          </button>
+          <button
+            @click="switchDemoScenario('recovery_progress')"
+            :disabled="startingDemo"
+            class="rounded-2xl py-2 px-2 text-[11px] font-semibold transition border disabled:opacity-50"
+            :class="activeScenario === 'recovery_progress' ? 'bg-brand-600 text-white border-brand-600 shadow-soft' : 'bg-brand-50 text-brand-700 border-brand-200/80 hover:bg-brand-100'"
+          >
+            微行动回升 · 14天
+          </button>
+          <button
+            @click="clearDemoOnly"
+            :disabled="startingDemo"
+            class="rounded-2xl py-2 px-2 text-[11px] font-medium bg-canvas text-ink-muted border border-line hover:text-ink transition disabled:opacity-50"
+          >
+            清除演示
+          </button>
+        </div>
+      </div>
+
+      <!-- 0.8 主动式穿戴健康 Agent：3 步透明推理卡片 -->
+      <div class="rounded-3xl bg-surface p-5 shadow-soft border border-line space-y-3.5">
+        <div class="flex items-start justify-between gap-2">
+          <div class="min-w-0">
+            <div class="flex items-center gap-2 flex-wrap">
+              <h3 class="text-sm font-semibold text-ink">主动式穿戴健康 Agent</h3>
+              <span
+                v-if="agentRec?.agent_trace"
+                class="px-2 py-0.5 rounded-full text-[10px] font-semibold"
+                :class="alertBadgeClass(agentRec.agent_trace.perception.alert_level)"
+              >
+                {{ alertBadgeLabel(agentRec.agent_trace.perception.alert_level) }}
+              </span>
+              <span
+                v-if="agentRec?.agent_trace"
+                class="px-2 py-0.5 rounded-full text-[10px] bg-canvas border border-line text-ink-muted"
+              >
+                {{ agentRec.agent_trace.mode === 'llm' ? 'AI 脱敏推理' : '本地规则引擎' }}
+              </span>
+            </div>
+            <p class="text-[11px] text-ink-muted mt-0.5">
+              感知穿戴波动 → 结合偏好与历史归因 → 推送 3~5 分钟可执行微行动与耳机安抚
+            </p>
+          </div>
+        </div>
+
+        <div class="flex gap-2">
+          <button
+            @click="runProactiveAgent('today_card', 'auto')"
+            :disabled="agentLoading"
+            class="flex-1 rounded-2xl bg-brand-600 text-white py-2 px-3 text-xs font-medium hover:bg-brand-700 transition disabled:opacity-50"
+          >
+            {{ agentLoading ? '推理中...' : (agentRec ? '刷新 3 步推理' : '生成 3 步透明推理') }}
+          </button>
+          <button
+            @click="runProactiveAgent('today_card', 'tcm_wellness')"
+            :disabled="agentLoading"
+            class="shrink-0 rounded-2xl bg-emerald-50 border border-emerald-200/80 text-emerald-800 py-2 px-3 text-xs font-medium hover:bg-emerald-100 transition disabled:opacity-50"
+          >
+            🌿 轻养生微行动
+          </button>
+        </div>
+
+        <div v-if="agentRec?.agent_trace" class="space-y-2.5 pt-0.5">
+          <!-- Step 1: 感知 -->
+          <div class="rounded-2xl bg-canvas p-3.5 border border-line/80 space-y-1.5">
+            <div class="flex items-center gap-2">
+              <span class="w-5 h-5 rounded-full bg-amber-100 text-amber-900 text-[10px] font-bold flex items-center justify-center shrink-0">1</span>
+              <span class="text-xs font-semibold text-ink">穿戴异常感知 · {{ agentRec.agent_trace.perception.headline }}</span>
+            </div>
+            <div class="flex flex-wrap gap-1.5 pl-7">
+              <span
+                v-for="(trig, i) in agentRec.agent_trace.perception.triggers"
+                :key="i"
+                class="px-2 py-0.5 rounded-full bg-surface border border-amber-200/70 text-[11px] text-amber-900 tabular-nums"
+              >
+                {{ trig }}
+              </span>
+            </div>
+            <p class="text-[10px] text-ink-subtle pl-7 leading-snug">
+              {{ agentRec.agent_trace.perception.data_basis }}
+            </p>
+          </div>
+
+          <!-- Step 2: 归因 -->
+          <div class="rounded-2xl bg-canvas p-3.5 border border-line/80 space-y-1.5">
+            <div class="flex items-center gap-2">
+              <span class="w-5 h-5 rounded-full bg-brand-100 text-brand-700 text-[10px] font-bold flex items-center justify-center shrink-0">2</span>
+              <span class="text-xs font-semibold text-ink">个性化决策归因</span>
+            </div>
+            <p class="text-[11px] text-ink-muted pl-7">{{ agentRec.agent_trace.reasoning.headline }}</p>
+            <ul class="space-y-1 pl-7 text-[11px] text-ink-muted">
+              <li v-for="(f, i) in agentRec.agent_trace.reasoning.factors" :key="i" class="flex gap-1.5">
+                <span class="text-brand-600">•</span>
+                <span>{{ f }}</span>
+              </li>
+            </ul>
+          </div>
+
+          <!-- Step 3: 干预 -->
+          <div class="rounded-2xl bg-emerald-50/60 p-3.5 border border-emerald-200/70 space-y-2">
+            <div class="flex items-center justify-between gap-2">
+              <div class="flex items-center gap-2 min-w-0">
+                <span class="w-5 h-5 rounded-full bg-emerald-600 text-white text-[10px] font-bold flex items-center justify-center shrink-0">3</span>
+                <span class="text-xs font-semibold text-ink truncate">主动干预动作</span>
+              </div>
+              <span class="shrink-0 px-2 py-0.5 rounded-full text-[10px] font-medium bg-surface border border-emerald-200 text-emerald-800 tabular-nums">
+                {{ agentRec.agent_trace.intervention.style_tag === '中式轻养生' ? '🌿 中式轻养生' : agentRec.agent_trace.intervention.style_tag }} · {{ agentRec.agent_trace.intervention.duration_minutes }}分钟
+              </span>
+            </div>
+            <div class="pl-7 space-y-1.5">
+              <div class="text-xs font-semibold text-ink">
+                {{ agentRec.agent_trace.intervention.micro_action_title }}
+              </div>
+              <p class="text-[11px] text-ink-muted leading-relaxed">
+                {{ agentRec.agent_trace.intervention.action_guide }}
+              </p>
+              <div class="rounded-xl bg-surface/90 border border-line/70 px-3 py-2 text-[11px] text-ink leading-relaxed">
+                <span class="text-brand-700 font-medium">🎧 耳机安抚：</span>{{ agentRec.agent_trace.intervention.earphone_script }}
+              </div>
+              <div class="flex flex-wrap gap-2 pt-1">
+                <button
+                  @click="speakAgentScript(agentRec.agent_trace.intervention.earphone_script)"
+                  class="rounded-xl bg-surface border border-brand-200 text-brand-700 px-3 py-1.5 text-[11px] font-medium hover:bg-brand-50 transition"
+                >
+                  {{ agentSpeaking ? '停止播报' : '🎧 耳机播报' }}
+                </button>
+                <button
+                  v-if="agentRec.status === 'pending' && agentRec.suggestions?.length"
+                  @click="acceptAgentAction"
+                  :disabled="agentActionBusy"
+                  class="flex-1 rounded-xl bg-brand-600 text-white px-3 py-1.5 text-[11px] font-semibold hover:bg-brand-700 transition disabled:opacity-50"
+                >
+                  {{ agentActionBusy ? '保存中...' : '✓ 采纳该微行动' }}
+                </button>
+                <template v-else-if="['accepted', 'modified'].includes(agentRec.status) && !agentFeedbackDone">
+                  <button
+                    @click="submitAgentQuickFeedback('helped', 5)"
+                    :disabled="agentActionBusy"
+                    class="flex-1 rounded-xl bg-emerald-600 text-white px-3 py-1.5 text-[11px] font-medium hover:bg-emerald-700 transition disabled:opacity-50"
+                  >
+                    有帮助 · 很放松
+                  </button>
+                  <button
+                    @click="submitAgentQuickFeedback('neutral', 3)"
+                    :disabled="agentActionBusy"
+                    class="rounded-xl bg-surface border border-line text-ink-muted px-3 py-1.5 text-[11px] hover:text-ink transition disabled:opacity-50"
+                  >
+                    一般
+                  </button>
+                </template>
+                <span
+                  v-else-if="agentFeedbackDone"
+                  class="inline-flex items-center px-3 py-1.5 rounded-xl bg-brand-50 text-brand-700 text-[11px] font-medium"
+                >
+                  已采纳并回流学习画像 ✓
+                </span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <p class="text-[10px] text-ink-subtle leading-relaxed">
+          仅作日常健康生活方式与自我调节参考，不构成医疗诊断或治疗建议。
+        </p>
       </div>
 
       <!-- 1. 今日状态 Hero 焦点区 -->
@@ -704,8 +906,8 @@
 </template>
 
 <script setup>
-import { computed, onMounted, reactive, ref } from 'vue'
-import { apiRequest, getAuthToken, setAuthToken } from '../api/client'
+import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
+import { apiFetchBlob, apiRequest, getAuthToken, setAuthToken } from '../api/client'
 import EChartBox from '../components/EChartBox.vue'
 
 const RING_CIRCUMFERENCE = 2 * Math.PI * 42
@@ -715,6 +917,14 @@ const statusData = ref(null)
 const feedbackMsg = ref('')
 const errorMsg = ref('')
 const startingDemo = ref(false)
+const activeScenario = ref('')
+const agentRec = ref(null)
+const agentLoading = ref(false)
+const agentActionBusy = ref(false)
+const agentFeedbackDone = ref(false)
+const agentSpeaking = ref(false)
+let agentAudio = null
+let agentAudioUrl = ''
 const submittingCheckin = ref(false)
 const submittingActivity = ref(false)
 const showProvenance = ref(false)
@@ -820,7 +1030,177 @@ const batteryRingOffset = computed(() => {
   return RING_CIRCUMFERENCE * (1 - clamped / 100)
 })
 
-async function quickStartDemo() {
+function stopAgentAudio() {
+  if (agentAudio) {
+    agentAudio.pause()
+    agentAudio = null
+  }
+  if (agentAudioUrl) {
+    URL.revokeObjectURL(agentAudioUrl)
+    agentAudioUrl = ''
+  }
+  agentSpeaking.value = false
+}
+
+async function speakAgentScript(text) {
+  if (!text) return
+  if (agentSpeaking.value) {
+    stopAgentAudio()
+    return
+  }
+  stopAgentAudio()
+  agentSpeaking.value = true
+  try {
+    const blob = await apiFetchBlob('/companion/tts', {
+      method: 'POST',
+      body: JSON.stringify({ text })
+    })
+    agentAudioUrl = URL.createObjectURL(blob)
+    agentAudio = new Audio(agentAudioUrl)
+    agentAudio.onended = () => stopAgentAudio()
+    agentAudio.onerror = () => stopAgentAudio()
+    await agentAudio.play()
+  } catch {
+    stopAgentAudio()
+  }
+}
+
+function alertBadgeLabel(level) {
+  return {
+    burnout_alert: '熬夜负荷预警',
+    attention: '状态关注',
+    normal: '状态平稳'
+  }[level] || '状态关注'
+}
+
+function alertBadgeClass(level) {
+  return {
+    burnout_alert: 'bg-amber-100 text-amber-900 border border-amber-300/60',
+    attention: 'bg-warm-100 text-warm-700',
+    normal: 'bg-brand-50 text-brand-700'
+  }[level] || 'bg-canvas text-ink-muted'
+}
+
+async function runProactiveAgent(triggerSource = 'today_card', focusTag = 'auto') {
+  if (!getAuthToken() || agentLoading.value) return
+  agentLoading.value = true
+  agentFeedbackDone.value = false
+  errorMsg.value = ''
+  try {
+    const rec = await apiRequest('/recommendations/generate', {
+      method: 'POST',
+      body: JSON.stringify({
+        available_minutes: 5,
+        trigger_source: triggerSource,
+        focus_tag: focusTag
+      })
+    })
+    agentRec.value = rec
+    window.dispatchEvent(new CustomEvent('mindmate-agent-event', { detail: { recommendation: rec } }))
+  } catch (e) {
+    errorMsg.value = e.message || '生成主动推理失败'
+  } finally {
+    agentLoading.value = false
+  }
+}
+
+async function acceptAgentAction() {
+  if (!agentRec.value || agentActionBusy.value) return
+  agentActionBusy.value = true
+  try {
+    const updated = await apiRequest(`/recommendations/${agentRec.value.id}/decision`, {
+      method: 'POST',
+      body: JSON.stringify({ decision: 'accepted', suggestion_index: 0 })
+    })
+    agentRec.value = updated
+    feedbackMsg.value = '已采纳该微行动，完成后点一下体验反馈即可完成闭环。'
+  } catch (e) {
+    errorMsg.value = e.message
+  } finally {
+    agentActionBusy.value = false
+  }
+}
+
+async function submitAgentQuickFeedback(recoveryEffect, score) {
+  if (!agentRec.value || agentActionBusy.value) return
+  agentActionBusy.value = true
+  try {
+    await apiRequest('/feedback', {
+      method: 'POST',
+      body: JSON.stringify({
+        recommendation_id: agentRec.value.id,
+        pleasure_score: score,
+        engagement_score: score,
+        recovery_effect: recoveryEffect,
+        would_repeat: recoveryEffect === 'helped',
+        comment: '来自今日状态主动 Agent 卡片的快捷反馈'
+      })
+    })
+    agentFeedbackDone.value = true
+    feedbackMsg.value = '反馈已保存并回流推荐学习画像'
+    await loadTodayStatus()
+  } catch (e) {
+    errorMsg.value = e.message
+  } finally {
+    agentActionBusy.value = false
+  }
+}
+
+async function ensureStarterInterests() {
+  const existingInterests = await apiRequest('/interests').catch(() => [])
+  if (!existingInterests.length) {
+    const starters = [
+      { name: '校园慢跑', category: 'movement', origin: 'preset' },
+      { name: '黄昏散步摄影', category: 'outdoors', origin: 'preset' },
+      { name: '手账与涂鸦', category: 'creative', origin: 'preset' }
+    ]
+    for (const item of starters) {
+      await apiRequest('/interests', { method: 'POST', body: JSON.stringify(item) }).catch(() => {})
+    }
+  }
+}
+
+async function switchDemoScenario(scenario) {
+  startingDemo.value = true
+  errorMsg.value = ''
+  feedbackMsg.value = ''
+  try {
+    const res = await apiRequest('/demo/seed', {
+      method: 'POST',
+      body: JSON.stringify({ scenario })
+    })
+    activeScenario.value = scenario
+    feedbackMsg.value = res.message
+    await loadTodayStatus()
+    window.dispatchEvent(new CustomEvent('mindmate-status-updated'))
+    if (scenario === 'exam_burnout') {
+      await runProactiveAgent('today_card', 'auto')
+    }
+  } catch (err) {
+    errorMsg.value = err.message || '切换演示剧本失败'
+  } finally {
+    startingDemo.value = false
+  }
+}
+
+async function clearDemoOnly() {
+  startingDemo.value = true
+  errorMsg.value = ''
+  try {
+    const res = await apiRequest('/demo/clear', { method: 'DELETE' })
+    activeScenario.value = ''
+    agentRec.value = null
+    feedbackMsg.value = `已清除演示数据（指标 ${res.deleted_metrics} 条，活动 ${res.deleted_activities} 条）`
+    await loadTodayStatus()
+    window.dispatchEvent(new CustomEvent('mindmate-status-updated'))
+  } catch (err) {
+    errorMsg.value = err.message || '清除演示数据失败'
+  } finally {
+    startingDemo.value = false
+  }
+}
+
+async function quickStartDemo(scenario = 'default') {
   startingDemo.value = true
   errorMsg.value = ''
   try {
@@ -843,19 +1223,18 @@ async function quickStartDemo() {
     }
     setAuthToken(authRes.access_token)
     isLoggedIn.value = true
-    await apiRequest('/demo/seed', { method: 'POST' })
-    const existingInterests = await apiRequest('/interests').catch(() => [])
-    if (!existingInterests.length) {
-      const starters = [
-        { name: '校园慢跑', category: 'movement', origin: 'preset' },
-        { name: '黄昏散步摄影', category: 'outdoors', origin: 'preset' },
-        { name: '手账与涂鸦', category: 'creative', origin: 'preset' }
-      ]
-      for (const item of starters) {
-        await apiRequest('/interests', { method: 'POST', body: JSON.stringify(item) }).catch(() => {})
-      }
-    }
+    const seedRes = await apiRequest('/demo/seed', {
+      method: 'POST',
+      body: JSON.stringify({ scenario })
+    })
+    activeScenario.value = scenario
+    await ensureStarterInterests()
     await loadTodayStatus()
+    feedbackMsg.value = seedRes.message
+    window.dispatchEvent(new CustomEvent('mindmate-status-updated'))
+    if (scenario === 'exam_burnout') {
+      await runProactiveAgent('today_card', 'auto')
+    }
   } catch (err) {
     errorMsg.value = err.message || '初始化演示模式失败'
   } finally {
@@ -1090,5 +1469,26 @@ async function submitActivity() {
   }
 }
 
-onMounted(loadTodayStatus)
+function handleExternalAgentEvent(ev) {
+  const rec = ev.detail?.recommendation
+  if (rec?.agent_trace) {
+    agentRec.value = rec
+  }
+}
+
+function handleExternalStatusUpdate() {
+  loadTodayStatus()
+}
+
+onMounted(() => {
+  loadTodayStatus()
+  window.addEventListener('mindmate-agent-event', handleExternalAgentEvent)
+  window.addEventListener('mindmate-status-updated', handleExternalStatusUpdate)
+})
+
+onBeforeUnmount(() => {
+  stopAgentAudio()
+  window.removeEventListener('mindmate-agent-event', handleExternalAgentEvent)
+  window.removeEventListener('mindmate-status-updated', handleExternalStatusUpdate)
+})
 </script>

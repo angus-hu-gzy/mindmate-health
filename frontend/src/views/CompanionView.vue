@@ -278,7 +278,17 @@
               class="rounded-2xl border border-line bg-canvas/40 p-3.5 space-y-2"
             >
               <div class="flex items-start justify-between gap-2">
-                <div class="text-sm font-semibold text-ink">{{ suggestion.title }}</div>
+                <div class="space-y-1 min-w-0">
+                  <div class="flex items-center gap-1.5 flex-wrap">
+                    <span
+                      v-if="suggestion.style_tag === '中式轻养生'"
+                      class="px-2 py-0.5 rounded-full text-[10px] font-medium bg-emerald-50 text-emerald-700 border border-emerald-200/70 shrink-0"
+                    >
+                      🌿 中式轻养生
+                    </span>
+                    <span class="text-sm font-semibold text-ink">{{ suggestion.title }}</span>
+                  </div>
+                </div>
                 <span class="shrink-0 text-xs font-medium text-brand-700 tabular-nums">
                   {{ suggestion.duration_minutes }} 分钟
                 </span>
@@ -440,7 +450,21 @@
             </div>
           </div>
 
-          <p class="text-[11px] text-ink-subtle leading-relaxed">{{ item.reason }}</p>
+          <div
+            v-if="item.agent_trace?.perception"
+            class="rounded-2xl bg-canvas/70 border border-line/70 px-3.5 py-2 text-[11px] text-ink-muted flex items-center justify-between gap-2"
+          >
+            <span class="truncate">
+              3 步推理：{{ item.agent_trace.perception.headline }}
+            </span>
+            <span class="shrink-0 px-2 py-0.5 rounded-full bg-surface border border-line text-[10px]">
+              {{ item.agent_trace.mode === 'llm' ? 'LLM 推理' : '本地规则' }}
+            </span>
+          </div>
+
+          <p class="text-[11px] text-ink-subtle leading-relaxed">
+            {{ item.reason }} · 仅作日常健康生活方式与自我调节参考，不构成医疗诊断或治疗建议。
+          </p>
         </article>
       </template>
 

@@ -14,6 +14,10 @@ from app.models.coaching import ActionRecord, Feedback, Interest, Recommendation
 from app.models.health import Activity, MoodCheckin, WearableMetric
 from app.models.user import User, UserPreference
 from app.schemas.coaching import (
+    AgentInterventionStep,
+    AgentPerceptionStep,
+    AgentReasoningStep,
+    AgentTrace,
     CompanionChatRequest,
     CompanionChatResponse,
     FeedbackCreateRequest,
@@ -25,10 +29,62 @@ from app.services.user_service import get_or_create_preferences
 
 logger = logging.getLogger(__name__)
 ALLOWED_CATEGORIES = {"rest", "movement", "study_break", "social", "self_checkin", "creative"}
+COMPLIANCE_DISCLAIMER = "仅作日常健康生活方式与自我调节参考，不构成医疗诊断或治疗建议。"
 MEDICAL_CLAIMS = re.compile(
     r"诊断|患有|疾病|抑郁症|焦虑症|治疗|medical diagnosis|depression|anxiety disorder",
     re.IGNORECASE,
 )
+
+TCM_WELLNESS_LIBRARY = [
+    {
+        "key": "eye_burnout",
+        "title": "3 分钟攒竹/太阳穴轻柔按压 + 闭目养神",
+        "category": "rest",
+        "duration": 3,
+        "style_tag": "中式轻养生",
+        "rationale": "针对熬夜与长时看屏后的眼疲劳，轻柔按压与闭目能温和舒缓紧绷感。",
+        "guide": "闭眼放松，用指腹轻柔按压眉头攒竹穴与太阳穴各 30 秒，再远眺或静坐呼吸，给双眼留一段缓冲。",
+        "earphone_script": "昨晚睡得偏少，现在先闭上眼，用指腹轻轻揉按眉头和太阳穴三分钟，慢吸气、慢呼气，让大脑松一口气。",
+        "pet_mood": "sleepy",
+        "pet_bubble": "熬夜眼睛累了吧？跟小猫一起闭眼揉揉太阳穴 3 分钟喵～",
+    },
+    {
+        "key": "neck_sedentary",
+        "title": "4 分钟肩井/风池轻揉 + 八段锦两手托天拉伸",
+        "category": "study_break",
+        "duration": 4,
+        "style_tag": "中式轻养生",
+        "rationale": "久坐自习后肩颈易僵紧，轻量揉按配合舒展动作能切换身体节律。",
+        "guide": "起身离开书桌，用指腹轻揉后颈风池与肩井各 1 分钟，再缓慢双手托天舒展脊背 3 次，松开久坐负荷。",
+        "earphone_script": "坐挺久啦，站起来轻轻揉一揉后颈和肩膀，再慢慢把双手向上托举伸个大懒腰，让肩颈松下来。",
+        "pet_mood": "stressed",
+        "pet_bubble": "久坐肩膀邦邦硬啦，起身做个两手托天拉伸喵～",
+    },
+    {
+        "key": "anxiety_breath",
+        "title": "3 分钟内关穴轻按 + 4-6 缓慢呼吸吐纳",
+        "category": "rest",
+        "duration": 3,
+        "style_tag": "中式轻养生",
+        "rationale": "紧绷感偏高时，轻按穴位搭配长呼气节奏能帮助把心神放慢半拍。",
+        "guide": "用拇指指腹轻按腕横纹下三指的内关处，吸气 4 秒、呼气 6 秒重复 6 轮，温和稳住呼吸节奏。",
+        "earphone_script": "不用着急，先把节奏放慢。轻按手腕内侧，跟着我吸气四秒，再慢慢呼气六秒，给自己三分钟喘口气。",
+        "pet_mood": "stressed",
+        "pet_bubble": "有点紧绷呀，来跟小猫做 6 轮 4-6 慢呼吸吐纳吧～",
+    },
+    {
+        "key": "sleep_rhythm",
+        "title": "晚间减屏节律微调 + 5 分钟温水足底放松",
+        "category": "rest",
+        "duration": 5,
+        "style_tag": "中式轻养生",
+        "rationale": "顺应晚间作息节律，提前减少强光刺激，为夜间恢复留出过渡时间。",
+        "guide": "在睡前提前放下屏幕，调暗环境光并做 5 分钟温水泡脚或轻揉足心，帮助身心自然切入休息状态。",
+        "earphone_script": "今天辛苦了，等会睡前记得提前放下手机，调暗灯光放松五分钟，顺应作息慢慢蓄电吧。",
+        "pet_mood": "calm",
+        "pet_bubble": "今晚试着早点减屏泡个温水脚，帮身体慢慢充回电喵～",
+    },
+]
 
 
 def _local_tz(user: User):
@@ -314,11 +370,332 @@ INTEREST_TO_SUGGESTION_CAT = {
 }
 
 
+def _build_perception_signals(
+    db: Session,
+    user: User,
+    target: date,
+    trigger_source: str = "manual",
+) -> dict:
+    """
+    构建严格脱敏的穿戴感知信号（仅包含数值统计与来源枚举，绝不含用户ID/用户名/原始备注文本）。
+    优先使用真实穿戴与打卡数据；若无真实数据则单独读取演示数据并明确标记 source_kind='demo'，
+    绝不修改 _build_context 的真实基线统计与 baseline_ready 门控。
+    """
+    start = target - timedelta(days=13)
+    real_metrics = (
+        db.query(WearableMetric)
+        .filter(
+            WearableMetric.user_id == user.id,
+            WearableMetric.is_demo.is_(False),
+            WearableMetric.metric_date >= start,
+            WearableMetric.metric_date <= target,
+        )
+        .order_by(WearableMetric.metric_date.asc())
+        .all()
+    )
+    if real_metrics:
+        metrics = real_metrics
+        source_kind = "real"
+    else:
+        demo_metrics = (
+            db.query(WearableMetric)
+            .filter(
+                WearableMetric.user_id == user.id,
+                WearableMetric.is_demo.is_(True),
+                WearableMetric.metric_date >= start,
+                WearableMetric.metric_date <= target,
+            )
+            .order_by(WearableMetric.metric_date.asc())
+            .all()
+        )
+        metrics = demo_metrics
+        source_kind = "demo" if demo_metrics else "none"
+
+    c_start, _ = _utc_bounds(target - timedelta(days=6), _local_tz(user))
+    _, c_end = _utc_bounds(target, _local_tz(user))
+    checkin_query = db.query(MoodCheckin).filter(
+        MoodCheckin.user_id == user.id,
+        MoodCheckin.checked_at >= c_start,
+        MoodCheckin.checked_at < c_end,
+    )
+    if source_kind == "real":
+        checkins = checkin_query.filter(MoodCheckin.is_demo.is_(False)).order_by(MoodCheckin.checked_at.desc()).all()
+    else:
+        checkins = checkin_query.filter(MoodCheckin.is_demo.is_(source_kind == "demo")).order_by(MoodCheckin.checked_at.desc()).all()
+
+    latest_m = metrics[-1] if metrics else None
+    prior_metrics = metrics[:-1][-7:] if len(metrics) > 1 else []
+    base_deep = _mean([m.deep_sleep_minutes for m in prior_metrics if m.deep_sleep_minutes is not None])
+    base_rhr = _mean([m.resting_hr for m in prior_metrics if m.resting_hr is not None])
+    base_sleep = _mean([m.sleep_minutes for m in prior_metrics if m.sleep_minutes is not None])
+
+    latest_deep = latest_m.deep_sleep_minutes if latest_m else None
+    latest_sleep = latest_m.sleep_minutes if latest_m else None
+    latest_rhr = latest_m.resting_hr if latest_m else None
+    latest_stress = latest_m.stress_avg if latest_m else None
+    latest_bb = latest_m.body_battery_current if latest_m else None
+
+    deep_drop_pct = None
+    if latest_deep is not None and base_deep and base_deep > 0:
+        deep_drop_pct = round(((latest_deep - base_deep) / base_deep) * 100.0, 1)
+    rhr_delta = None
+    if latest_rhr is not None and base_rhr is not None:
+        rhr_delta = round(latest_rhr - base_rhr, 1)
+
+    latest_c = checkins[0] if checkins else None
+    latest_energy = latest_c.energy_level if latest_c else None
+    latest_mood = latest_c.mood_valence if latest_c else None
+    latest_stress_feeling = latest_c.stress_feeling if latest_c else None
+
+    triggers: list[str] = []
+    if deep_drop_pct is not None and deep_drop_pct <= -25.0:
+        triggers.append(f"深睡 {latest_deep}m（较基线 {deep_drop_pct:+.0f}%）")
+    elif latest_deep is not None and latest_deep < 55:
+        triggers.append(f"深睡偏短 {latest_deep}m")
+    if latest_sleep is not None and latest_sleep < 360:
+        triggers.append(f"总睡眠 {round(latest_sleep / 60.0, 1)}h 偏少")
+    if rhr_delta is not None and rhr_delta >= 4.0:
+        triggers.append(f"静息心率 {latest_rhr} bpm（较基线 {rhr_delta:+.1f}）")
+    elif latest_rhr is not None and latest_rhr >= 68:
+        triggers.append(f"静息心率偏高 {latest_rhr} bpm")
+    if latest_stress is not None and latest_stress >= 55:
+        triggers.append(f"压力均值 {latest_stress}/100")
+    if latest_bb is not None and latest_bb <= 35:
+        triggers.append(f"身体电量仅 {latest_bb}")
+    if latest_energy is not None and latest_energy <= 2:
+        triggers.append(f"主观精力 {latest_energy}/5 偏低")
+    if latest_stress_feeling is not None and latest_stress_feeling >= 4:
+        triggers.append(f"主观紧绷 {latest_stress_feeling}/5")
+
+    # 若用户在手表弹窗点击“模拟异常触发”且当前无真实/演示异常，生成明确标记的模拟触发快照
+    if trigger_source == "watch_anomaly" and len(triggers) < 2:
+        source_kind = "watch_simulated"
+        latest_deep = 36
+        base_deep = 86.0
+        deep_drop_pct = -58.1
+        latest_sleep = 300
+        latest_rhr = 70
+        base_rhr = 60.0
+        rhr_delta = 10.0
+        latest_stress = 72
+        latest_bb = 24
+        if latest_energy is None or latest_energy > 2:
+            latest_energy = 2
+        if latest_stress_feeling is None or latest_stress_feeling < 4:
+            latest_stress_feeling = 5
+        triggers = [
+            "深睡 36m（较 7 日基线 -58%）",
+            "静息心率 70 bpm（较基线 +10.0）",
+            "压力均值 72/100 · 身体电量 24",
+            "主观精力 2/5 · 紧绷 5/5",
+        ]
+
+    if source_kind == "watch_simulated" or len(triggers) >= 2:
+        alert_level = "burnout_alert"
+    elif len(triggers) == 1:
+        alert_level = "attention"
+    else:
+        alert_level = "normal"
+
+    return {
+        "source_kind": source_kind,
+        "alert_level": alert_level,
+        "sample_days_seen": len({m.metric_date for m in metrics}),
+        "latest_sleep_minutes": latest_sleep,
+        "baseline_sleep_minutes": base_sleep,
+        "latest_deep_sleep_minutes": latest_deep,
+        "baseline_deep_sleep_minutes": base_deep,
+        "deep_sleep_drop_pct": deep_drop_pct,
+        "latest_resting_hr": latest_rhr,
+        "baseline_resting_hr": base_rhr,
+        "resting_hr_delta": rhr_delta,
+        "latest_stress_avg": latest_stress,
+        "latest_body_battery": latest_bb,
+        "latest_energy": latest_energy,
+        "latest_mood": latest_mood,
+        "latest_stress_feeling": latest_stress_feeling,
+        "triggers": triggers[:5],
+    }
+
+
+def _select_tcm_micro_action(
+    perception_signals: dict,
+    muted: set[str],
+    deprioritized: set[str],
+    focus_tag: str = "auto",
+    available_minutes: int | None = None,
+) -> dict | None:
+    deep_drop = perception_signals.get("deep_sleep_drop_pct")
+    latest_deep = perception_signals.get("latest_deep_sleep_minutes")
+    latest_stress = perception_signals.get("latest_stress_avg")
+    latest_stress_feel = perception_signals.get("latest_stress_feeling")
+    latest_energy = perception_signals.get("latest_energy")
+
+    # 按状态特征匹配最贴切的轻养生微行动顺序
+    ordered_keys = ["eye_burnout", "neck_sedentary", "anxiety_breath", "sleep_rhythm"]
+    if focus_tag == "tcm_wellness":
+        if (latest_stress is not None and latest_stress >= 60) or (latest_stress_feel is not None and latest_stress_feel >= 4):
+            ordered_keys = ["anxiety_breath", "eye_burnout", "neck_sedentary", "sleep_rhythm"]
+        else:
+            ordered_keys = ["neck_sedentary", "eye_burnout", "anxiety_breath", "sleep_rhythm"]
+    elif (deep_drop is not None and deep_drop <= -25) or (latest_deep is not None and latest_deep < 55):
+        ordered_keys = ["eye_burnout", "sleep_rhythm", "anxiety_breath", "neck_sedentary"]
+    elif (latest_stress is not None and latest_stress >= 55) or (latest_stress_feel is not None and latest_stress_feel >= 4):
+        ordered_keys = ["anxiety_breath", "neck_sedentary", "eye_burnout", "sleep_rhythm"]
+    elif latest_energy is not None and latest_energy >= 4:
+        ordered_keys = ["sleep_rhythm", "neck_sedentary", "eye_burnout", "anxiety_breath"]
+
+    by_key = {item["key"]: item for item in TCM_WELLNESS_LIBRARY}
+    candidates = [by_key[k] for k in ordered_keys]
+    allowed = [item for item in candidates if item["category"] not in muted]
+    if not allowed:
+        return None
+    preferred = [item for item in allowed if item["category"] not in deprioritized]
+    chosen = dict((preferred or allowed)[0])
+    if available_minutes is not None:
+        chosen["duration"] = max(3, min(chosen["duration"], int(available_minutes)))
+    return chosen
+
+
+def _build_rule_agent_trace(
+    context: dict,
+    perception_signals: dict,
+    preference: UserPreference,
+    top_interests: list[Interest] | None = None,
+    available_minutes: int | None = None,
+    focus_tag: str = "auto",
+    quiet: bool = False,
+) -> AgentTrace:
+    source_kind = perception_signals["source_kind"]
+    alert_level = perception_signals["alert_level"]
+    triggers = list(perception_signals["triggers"])
+    if not triggers:
+        if perception_signals["latest_sleep_minutes"] is not None:
+            triggers.append(f"睡眠 {round(perception_signals['latest_sleep_minutes'] / 60.0, 1)}h 平稳")
+        if perception_signals["latest_resting_hr"] is not None:
+            triggers.append(f"静息心率 {perception_signals['latest_resting_hr']} bpm 平稳")
+        if not triggers:
+            triggers.append("当前暂无异常生理偏移，先以主观感受为准")
+
+    basis_map = {
+        "real": f"依据近 {perception_signals['sample_days_seen']} 天真实 Garmin 穿戴记录与主观打卡计算（未混入演示数据）",
+        "demo": f"依据当前演示剧本（{perception_signals['sample_days_seen']} 天，明确标注 is_demo=True，不计入真实基线）",
+        "watch_simulated": "依据手表端手动模拟的异常信号快照（演示触发，非真实诊断）",
+        "none": "当前样本不足以建立稳定个人基线，仅结合可用主观记录做低风险参考",
+    }
+    headline_map = {
+        "burnout_alert": "检测到多项连熬/高负荷波动信号",
+        "attention": "检测到 1 项轻微负荷波动，值得留意",
+        "normal": "近期指标整体平稳，适合维持轻量节奏",
+    }
+
+    perception = AgentPerceptionStep(
+        alert_level=alert_level,
+        headline=headline_map.get(alert_level, headline_map["normal"]),
+        triggers=triggers,
+        data_basis=basis_map.get(source_kind, basis_map["none"]),
+    )
+
+    muted = set(preference.muted_categories or [])
+    learning = context.get("learning_profile") or {}
+    deprioritized = set(learning.get("deprioritized_categories") or [])
+    preferred_cats = set(learning.get("preferred_categories") or [])
+    style_labels = {
+        "gentle_practical": "温和共情 + 务实",
+        "quiet_minimal": "极简少打扰",
+        "playful_coach": "轻松鼓励式",
+    }
+    factors = [f"沟通偏好：{style_labels.get(preference.companion_style, '温和务实')}"]
+    if available_minutes is not None:
+        factors.append(f"可用时长锁定：{available_minutes} 分钟内可执行微行动")
+    else:
+        durs = preference.preferred_durations or [10, 20, 30]
+        factors.append(f"偏好时长：{', '.join(str(d) for d in durs[:3])} 分钟（优先轻门槛切入）")
+    if learning.get("feedback_count_30d") or learning.get("decisions_30d", {}).get("rejected"):
+        decs = learning.get("decisions_30d", {})
+        factors.append(
+            f"历史学习：采纳 {decs.get('accepted', 0) + decs.get('modified', 0)} 次、"
+            f"暂不 {decs.get('rejected', 0)} 次，反馈 {learning.get('feedback_count_30d', 0)} 条"
+        )
+    if deprioritized:
+        factors.append(f"已降权历史低反馈类别：{', '.join(sorted(deprioritized))}")
+    if preferred_cats:
+        factors.append(f"优先倾斜正向反馈类别：{', '.join(sorted(preferred_cats))}")
+    if muted:
+        factors.append(f"严格避开用户屏蔽类别：{', '.join(sorted(muted))}")
+    if top_interests:
+        top = top_interests[0]
+        factors.append(f"参考高亲和兴趣：「{top.name}」（{round(top.affinity_score * 100)}%）")
+    if quiet:
+        factors.append("当前处于免打扰静默时段：不调用外部模型、不主动弹窗推送")
+
+    reasoning = AgentReasoningStep(
+        headline="结合个人偏好、历史采纳/屏蔽记录与当下可用时长完成排序",
+        factors=factors[:6],
+    )
+
+    tcm_pick = _select_tcm_micro_action(
+        perception_signals,
+        muted,
+        deprioritized,
+        focus_tag=focus_tag,
+        available_minutes=available_minutes,
+    )
+    if quiet:
+        intervention = AgentInterventionStep(
+            micro_action_title="静默时段暂不打扰，安心休息",
+            category="rest",
+            duration_minutes=5,
+            style_tag="作息保护",
+            action_guide="当前位于你设置的静默时间段内，Agent 已自动暂停外部模型调用和主动打扰。",
+            earphone_script="现在是你设置的休息时间，好好放松，先不打扰你啦。",
+            pet_mood_hint="sleepy",
+            pet_bubble="静默时段到啦，小猫悄悄陪你睡喵～",
+        )
+    elif tcm_pick is not None and (alert_level != "normal" or focus_tag == "tcm_wellness" or focus_tag == "auto"):
+        pet_mood = tcm_pick["pet_mood"]
+        if alert_level == "normal" and perception_signals.get("latest_body_battery") is not None and perception_signals["latest_body_battery"] >= 70:
+            pet_mood = "energetic"
+        intervention = AgentInterventionStep(
+            micro_action_title=tcm_pick["title"],
+            category=tcm_pick["category"],
+            duration_minutes=tcm_pick["duration"],
+            style_tag=tcm_pick["style_tag"],
+            action_guide=tcm_pick["guide"],
+            earphone_script=tcm_pick["earphone_script"],
+            pet_mood_hint=pet_mood,
+            pet_bubble=tcm_pick["pet_bubble"],
+        )
+    else:
+        fallback_cat = "movement" if ("movement" not in muted and focus_tag == "movement") else ("self_checkin" if "self_checkin" not in muted else "rest")
+        dur = min(5, available_minutes) if available_minutes is not None else 5
+        intervention = AgentInterventionStep(
+            micro_action_title="起身慢走或做 3 分钟主观状态校准",
+            category=fallback_cat,
+            duration_minutes=max(3, dur),
+            style_tag="通用微行动",
+            action_guide="离开屏幕短暂活动或记录当下感受，完全由你决定是否尝试。",
+            earphone_script="如果现在有一点空隙，不妨起身活动几分钟，按自己的舒服节奏来。",
+            pet_mood_hint="calm",
+            pet_bubble="有空的时候伸个懒腰，记录一下现在的心情吧喵～",
+        )
+
+    return AgentTrace(
+        mode="rules",
+        perception=perception,
+        reasoning=reasoning,
+        intervention=intervention,
+        disclaimer=COMPLIANCE_DISCLAIMER,
+    )
+
+
 def _rule_insight(
     context: dict,
     preference: UserPreference,
     top_interests: list[Interest] | None = None,
     available_minutes: int | None = None,
+    perception_signals: dict | None = None,
+    focus_tag: str = "auto",
 ) -> GeneratedInsight:
     report = context["self_report_7d"]
     learning = context.get("learning_profile") or {}
@@ -373,11 +750,32 @@ def _rule_insight(
     durations = [int(v) for v in (preference.preferred_durations or [10, 20, 30]) if 5 <= int(v) <= 120]
     if available_minutes is not None:
         fitting = [d for d in durations if d <= available_minutes]
-        duration = max(fitting) if fitting else min(max(int(available_minutes), 5), 120)
+        duration = max(fitting) if fitting else min(max(int(available_minutes), 3), 120)
     else:
         duration = min(max(int(durations[0]) if durations else 10, 5), 120)
 
     candidates: list[SuggestionItem] = []
+
+    # 补充 1 条贴合当下状态的中式轻养生 / 穴位放松微行动（复用既有 category 以兼容 muted_categories）
+    tcm_item: SuggestionItem | None = None
+    if perception_signals is not None:
+        tcm_pick = _select_tcm_micro_action(
+            perception_signals,
+            muted,
+            deprioritized,
+            focus_tag=focus_tag,
+            available_minutes=available_minutes,
+        )
+        if tcm_pick is not None:
+            tcm_item = SuggestionItem(
+                title=tcm_pick["title"],
+                category=tcm_pick["category"],
+                duration_minutes=tcm_pick["duration"],
+                rationale=tcm_pick["rationale"],
+                style_tag=tcm_pick["style_tag"],
+            )
+            candidates.append(tcm_item)
+
     if (report["avg_energy"] is not None and report["avg_energy"] < 3) or (
         context["baseline_ready"] and sleep_recent is not None and sleep_recent < 390
     ):
@@ -386,6 +784,7 @@ def _rule_insight(
             category="rest",
             duration_minutes=duration,
             rationale="近期精力偏低或睡眠偏少，可以先选择低负担的恢复安排。",
+            style_tag="通用微行动",
         ))
     if report["avg_mood"] is not None and report["avg_mood"] < 3:
         candidates.append(SuggestionItem(
@@ -393,28 +792,30 @@ def _rule_insight(
             category="movement",
             duration_minutes=duration,
             rationale="用轻量活动给自己一个转换节奏的机会，是否有帮助由你来判断。",
+            style_tag="通用微行动",
         ))
+    interest_item: SuggestionItem | None = None
     if top_interests:
         for interest in top_interests:
             if interest.try_count > 0 or interest.affinity_score >= 0.55:
                 mapped_cat = INTEREST_TO_SUGGESTION_CAT.get(interest.category, "creative")
                 if mapped_cat not in muted and mapped_cat not in deprioritized:
                     pct = round(interest.affinity_score * 100)
-                    candidates.append(
-                        SuggestionItem(
-                            title=f"安排一段「{interest.name}」小体验",
-                            category=mapped_cat,
-                            duration_minutes=duration,
-                            rationale=(
-                                f"结合你的兴趣探索记录，「{interest.name}」当前亲和度为 {pct}%"
-                                + (
-                                    f"（平均快乐感 {interest.avg_pleasure}/5），适合用来切换节奏。"
-                                    if interest.avg_pleasure is not None
-                                    else "，适合用来低门槛转换状态。"
-                                )
-                            ),
-                        )
+                    interest_item = SuggestionItem(
+                        title=f"安排一段「{interest.name}」小体验",
+                        category=mapped_cat,
+                        duration_minutes=duration,
+                        rationale=(
+                            f"结合你的兴趣探索记录，「{interest.name}」当前亲和度为 {pct}%"
+                            + (
+                                f"（平均快乐感 {interest.avg_pleasure}/5），适合用来切换节奏。"
+                                if interest.avg_pleasure is not None
+                                else "，适合用来低门槛转换状态。"
+                            )
+                        ),
+                        style_tag="兴趣探索",
                     )
+                    candidates.append(interest_item)
                     evidence.append(f"兴趣亲和度参考：「{interest.name}」{pct}%（已体验 {interest.try_count} 次）")
                     break
 
@@ -430,7 +831,7 @@ def _rule_insight(
     for pref_cat in sorted(preferred_cats):
         if pref_cat not in muted and pref_cat not in deprioritized and pref_cat not in existing_cats and pref_cat in fallback_by_cat:
             title, rationale = fallback_by_cat[pref_cat]
-            candidates.append(SuggestionItem(title=title, category=pref_cat, duration_minutes=duration, rationale=rationale))
+            candidates.append(SuggestionItem(title=title, category=pref_cat, duration_minutes=duration, rationale=rationale, style_tag="通用微行动"))
             existing_cats.add(pref_cat)
 
     candidates.append(SuggestionItem(
@@ -438,15 +839,34 @@ def _rule_insight(
         category="self_checkin",
         duration_minutes=min(5, duration) if available_minutes is not None else 5,
         rationale="主观记录能补足目前缺少的信息，不需要根据穿戴指标猜测情绪。",
+        style_tag="主观校准",
     ))
 
     # 过滤屏蔽类别，并把历史反馈不佳的类别排到最后（若仍有其他候选项则剔除）
     allowed_candidates = [item for item in candidates if item.category not in muted]
     non_deprioritized = [item for item in allowed_candidates if item.category not in deprioritized]
     ranked = non_deprioritized if non_deprioritized else allowed_candidates
-    # 历史高评价类别优先靠前
-    ranked.sort(key=lambda item: (0 if item.category in preferred_cats else 1))
+
+    # 历史高评价类别优先靠前；当明确请求轻养生或处于连熬预警时将轻养生置顶；确保高亲和兴趣稳居前 3
+    prefer_tcm_first = (
+        focus_tag == "tcm_wellness"
+        or (perception_signals is not None and perception_signals.get("alert_level") == "burnout_alert" and focus_tag == "auto")
+    )
+    def _sort_key(item: SuggestionItem) -> tuple[int, int]:
+        if prefer_tcm_first and item.style_tag == "中式轻养生":
+            return (-1, 0)
+        if item.category in preferred_cats:
+            return (0, 0)
+        if item.style_tag == "兴趣探索":
+            return (0, 1)
+        if item.style_tag == "中式轻养生":
+            return (1, 0)
+        return (1, 1)
+
+    ranked.sort(key=_sort_key)
     candidates = ranked[:3]
+    if interest_item is not None and interest_item in ranked and interest_item not in candidates:
+        candidates[-1] = interest_item
     if not candidates:
         observations.append("你屏蔽了当前可用建议类别，本次不生成行动建议。")
 
@@ -462,28 +882,42 @@ def _call_llm(
     context: dict,
     preference: UserPreference,
     available_minutes: int | None = None,
+    perception_signals: dict | None = None,
+    focus_tag: str = "auto",
 ) -> GeneratedInsight:
     allowed_categories = sorted(ALLOWED_CATEGORIES - set(preference.muted_categories or []))
     durations = [int(v) for v in (preference.preferred_durations or [10, 20, 30]) if 5 <= int(v) <= 120]
     if available_minutes is not None:
         fitting = [d for d in durations if d <= available_minutes]
-        durations = fitting or [min(max(int(available_minutes), 5), 120)]
-    if not allowed_categories or not durations:
+        durations = fitting or [min(max(int(available_minutes), 3), 120)]
+        micro_durations = [d for d in (3, 4, 5) if d <= available_minutes]
+    else:
+        micro_durations = [3, 4, 5]
+    allowed_durations = sorted(set(durations) | set(micro_durations))
+    if not allowed_categories or not allowed_durations:
         raise ValueError("No permitted suggestion options")
+    # 严守脱敏边界：只发送脱敏结构化统计与枚举标签，绝不包含用户ID、用户名、自由文本备注
     user_payload = {
         "structured_context": context,
+        "perception_signals": perception_signals,
+        "focus_tag": focus_tag,
         "allowed_categories": allowed_categories,
-        "preferred_durations_minutes": durations,
+        "preferred_durations_minutes": allowed_durations,
         "available_minutes": available_minutes,
         "communication_style": preference.companion_style,
     }
     prompt = (
-        "根据给出的脱敏结构化统计，返回 JSON 对象，结构严格如下："
+        "根据给出的脱敏结构化统计与感知信号，返回 JSON 对象，结构严格如下："
         '{"observation": 字符串, "evidence": [字符串, ...], "uncertainty": 字符串, '
-        '"suggestions": [{"title": 字符串, "category": 字符串, "duration_minutes": 整数, "rationale": 字符串}]}。'
+        '"suggestions": [{"title": 字符串, "category": 字符串, "duration_minutes": 整数, "rationale": 字符串, "style_tag": "中式轻养生"|"通用微行动"|"兴趣探索"}], '
+        '"agent_trace": {"perception": {"alert_level": "normal"|"attention"|"burnout_alert", "headline": 字符串, "triggers": [字符串], "data_basis": 字符串}, '
+        '"reasoning": {"headline": 字符串, "factors": [字符串]}, '
+        '"intervention": {"micro_action_title": 字符串, "category": 字符串, "duration_minutes": 整数, "style_tag": "中式轻养生"|"通用微行动", "action_guide": 字符串, "earphone_script": 字符串, "pet_mood_hint": "calm"|"stressed"|"sleepy"|"energetic"|"spark", "pet_bubble": 字符串}}}。'
         "evidence 必须是数组，每条一句话，最多 5 条。"
-        "所有文字使用面向大学生的自然中文，不要出现 checkin_count、avg_energy、baseline_ready 等字段名或代码写法。"
-        "rationale 每条不超过 60 字。"
+        "所有文字使用面向大学生的自然中文，不要出现字段名或代码写法。"
+        "可适度融入轻量化生活节律或穴位放松微行动（如攒竹/太阳穴/内关/肩井轻柔按压、4-6 呼吸吐纳、晚间减屏泡脚），"
+        "作为 style_tag=中式轻养生 的非医疗生活方式参考选项；严禁诊断或宣称疗效。"
+        "earphone_script 控制在 45 字以内、温暖口语适合语音播报；pet_bubble 30 字以内。"
         "必须参考 learning_profile：避免推荐 deprioritized_categories 中的类别，优先结合 preferred_categories 和高亲和度 interest_preferences。"
         "只能使用允许的 category 和 duration。把用户自我报告与穿戴测量清楚区分；"
         "心率、睡眠、压力、Body Battery 不能直接推断情绪，不得诊断或治疗，不要夸大因果。"
@@ -506,10 +940,25 @@ def _call_llm(
     response.raise_for_status()
     content = response.json()["choices"][0]["message"]["content"]
     generated = GeneratedInsight.model_validate_json(content)
-    if any(item.category not in allowed_categories or item.duration_minutes not in durations for item in generated.suggestions):
+    if any(item.category not in allowed_categories or item.duration_minutes not in allowed_durations for item in generated.suggestions):
         raise ValueError("LLM output violates user preferences")
+    trace_texts: list[str] = []
+    if generated.agent_trace is not None:
+        if generated.agent_trace.intervention.category not in allowed_categories:
+            raise ValueError("LLM agent_trace violates muted categories")
+        t = generated.agent_trace
+        trace_texts = [
+            t.perception.headline,
+            *t.perception.triggers,
+            t.reasoning.headline,
+            *t.reasoning.factors,
+            t.intervention.micro_action_title,
+            t.intervention.action_guide,
+            t.intervention.earphone_script,
+            t.intervention.pet_bubble,
+        ]
     all_text = " ".join(
-        [generated.observation, generated.uncertainty, *generated.evidence]
+        [generated.observation, generated.uncertainty, *generated.evidence, *trace_texts]
         + [f"{s.title} {s.rationale}" for s in generated.suggestions]
     )
     if MEDICAL_CLAIMS.search(all_text):
@@ -521,12 +970,15 @@ def generate_recommendation(
     db: Session,
     user: User,
     available_minutes: int | None = None,
+    trigger_source: str = "manual",
+    focus_tag: str = "auto",
 ) -> Recommendation:
     preference = get_or_create_preferences(db, user.id)
     local_tz = _local_tz(user)
     now = datetime.now(timezone.utc)
     today = now.astimezone(local_tz).date()
     context = _build_context(db, user, today)
+    perception_signals = _build_perception_signals(db, user, today, trigger_source=trigger_source)
     quiet = _in_quiet_hours(now, preference.quiet_hours or {}, local_tz)
 
     top_interests = (
@@ -541,7 +993,19 @@ def generate_recommendation(
         preference,
         top_interests=top_interests,
         available_minutes=available_minutes,
+        perception_signals=perception_signals,
+        focus_tag=focus_tag,
     )
+    rule_trace = _build_rule_agent_trace(
+        context,
+        perception_signals,
+        preference,
+        top_interests=top_interests,
+        available_minutes=available_minutes,
+        focus_tag=focus_tag,
+        quiet=quiet,
+    )
+    final_trace = rule_trace
     used_fallback = True
     reason = "规则引擎生成；已结合近期状态、偏好与历史反馈，不作情绪猜测或医学结论。"
     if quiet:
@@ -549,20 +1013,49 @@ def generate_recommendation(
         reason = "当前处于用户设置的静默时段；不调用外部模型，也不推送建议。"
     elif preference.allow_ai_analysis and settings.llm_api_key:
         try:
-            insight = _call_llm(context, preference, available_minutes=available_minutes)
+            insight = _call_llm(
+                context,
+                preference,
+                available_minutes=available_minutes,
+                perception_signals=perception_signals,
+                focus_tag=focus_tag,
+            )
             used_fallback = False
+            if insight.agent_trace is not None:
+                final_trace = insight.agent_trace.model_copy(
+                    update={"mode": "llm", "disclaimer": COMPLIANCE_DISCLAIMER}
+                )
+            else:
+                final_trace = rule_trace
             reason = "基于脱敏结构化统计与历史反馈画像生成；未向模型发送用户身份、原始记录、备注或原始设备载荷。"
         except (httpx.HTTPError, KeyError, TypeError, ValueError) as exc:
             logger.warning("Coaching model request fell back to rules (%s)", type(exc).__name__)
+            final_trace = rule_trace
             reason = "外部模型暂不可用或输出未通过校验，已使用本地规则建议。"
     elif not preference.allow_ai_analysis:
         reason = "用户关闭了 AI 分析；仅使用本地规则生成建议。"
     elif not settings.llm_api_key:
         reason = "未配置 LLM API Key；仅使用本地规则生成建议。"
 
+    if insight.suggestions and not quiet:
+        lead = insight.suggestions[0]
+        upd = {
+            "micro_action_title": lead.title,
+            "category": lead.category,
+            "duration_minutes": lead.duration_minutes,
+            "style_tag": lead.style_tag or final_trace.intervention.style_tag,
+        }
+        if lead.title != final_trace.intervention.micro_action_title and lead.style_tag != "中式轻养生":
+            upd["action_guide"] = lead.rationale
+        final_trace = final_trace.model_copy(
+            update={"intervention": final_trace.intervention.model_copy(update=upd)}
+        )
+
+    context_to_save = {**context, "_agent_trace": final_trace.model_dump()}
+
     record = Recommendation(
         user_id=user.id,
-        context_snapshot=context,
+        context_snapshot=context_to_save,
         observation=insight.observation,
         evidence=[item for item in insight.evidence],
         uncertainty=insight.uncertainty,

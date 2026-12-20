@@ -1,6 +1,9 @@
 from datetime import date, datetime
-from typing import Annotated
+from typing import Annotated, Literal
 from pydantic import BaseModel, ConfigDict, Field
+
+
+DemoScenario = Literal["default", "exam_burnout", "recovery_progress"]
 
 
 class ImportBatchResponse(BaseModel):
@@ -209,9 +212,14 @@ class TodayStatusResponse(BaseModel):
     spark: SparkSummaryResponse | None = None
 
 
+class DemoSeedRequest(BaseModel):
+    scenario: DemoScenario = "default"
+
+
 class DemoSeedResponse(BaseModel):
     is_demo: bool = True
     source: str = "demo"
+    scenario: str = "default"
     seeded_metrics: int
     seeded_samples: int
     seeded_activities: int

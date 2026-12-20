@@ -771,9 +771,10 @@ def clear_demo_data(db: Session, user_id: str) -> DemoClearResponse:
     )
 
 
-def seed_demo_data(db: Session, user_id: str) -> DemoSeedResponse:
+def seed_demo_data(db: Session, user_id: str, scenario: str = "default") -> DemoSeedResponse:
     """
-    主动写入明确标注 source='demo'、is_demo=True 的大学生近 5 日体验数据。
+    主动写入明确标注 source='demo'、is_demo=True 的演示体验数据。
+    支持 default（5 天）、exam_burnout（7 天期末连熬报警）、recovery_progress（14 天微行动回升）。
     先清理旧演示数据确保幂等性，且绝不计入真实个人基线。
     """
     clear_demo_data(db, user_id)
@@ -788,29 +789,37 @@ def seed_demo_data(db: Session, user_id: str) -> DemoSeedResponse:
     def demo_time(day: date, hour: int, minute: int = 0) -> datetime:
         return datetime.combine(day, time(hour, minute), tzinfo=local_tz).astimezone(timezone.utc)
 
-    demo_profiles = [
-        (4, 410, 76, 61, 5800, 78, 34, 48, 31),
-        (3, 365, 68, 64, 4200, 70, 22, 33, 44),
-        (2, 445, 83, 59, 8900, 86, 40, 62, 26),
-        (1, 390, 72, 62, 7400, 75, 29, 45, 36),
-        (0, 425, 79, 60, 6350, 82, 38, 54, 29),
-    ]
-
     seeded_metrics = 0
     seeded_samples = 0
+    seeded_activities = 0
+    seeded_checkins = 0
 
-    for offset, sleep_m, sleep_s, rhr, steps, bb_hi, bb_lo, bb_cur, stress in demo_profiles:
+    def add_metric(
+        offset: int,
+        sleep_m: int,
+        deep_m: int,
+        sleep_s: int,
+        rhr: int,
+        steps: int,
+        bb_hi: int,
+        bb_lo: int,
+        bb_cur: int,
+        stress: int,
+    ):
+        nonlocal seeded_metrics
         d = today - timedelta(days=offset)
         measured_at = demo_time(d, 21)
+        rem_m = max(30, int(round((sleep_m - deep_m) * 0.28)))
+        light_m = max(60, sleep_m - deep_m - rem_m)
         db.add(
             WearableMetric(
                 user_id=user_id,
                 metric_date=d,
                 sleep_minutes=sleep_m,
                 sleep_score=sleep_s,
-                deep_sleep_minutes=int(round(sleep_m * 0.22)),
-                light_sleep_minutes=int(round(sleep_m * 0.56)),
-                rem_sleep_minutes=int(round(sleep_m * 0.22)),
+                deep_sleep_minutes=deep_m,
+                light_sleep_minutes=light_m,
+                rem_sleep_minutes=rem_m,
                 resting_hr=rhr,
                 steps=steps,
                 body_battery_high=bb_hi,
@@ -826,24 +835,275 @@ def seed_demo_data(db: Session, user_id: str) -> DemoSeedResponse:
         )
         seeded_metrics += 1
 
-        if offset == 0:
-            for hour, bb_val in ((8, bb_hi), (12, 68), (16, bb_lo), (20, bb_cur)):
-                st = demo_time(d, hour)
-                db.add(
-                    WearableSample(
-                        user_id=user_id,
-                        sample_type="body_battery",
-                        sample_time=st,
-                        value_num=float(bb_val),
-                        value_text="DEMO_POINT",
-                        unit="score",
-                        source="demo",
-                        is_demo=True,
-                        measured_at=st,
-                        synced_at=now,
-                    )
+    def add_intraday_samples(points: list[tuple[int, float]]):
+        nonlocal seeded_samples
+        for hour, bb_val in points:
+            st = demo_time(today, hour)
+            db.add(
+                WearableSample(
+                    user_id=user_id,
+                    sample_type="body_battery",
+                    sample_time=st,
+                    value_num=float(bb_val),
+                    value_text="DEMO_POINT",
+                    unit="score",
+                    source="demo",
+                    is_demo=True,
+                    measured_at=st,
+                    synced_at=now,
                 )
-                seeded_samples += 1
+            )
+            seeded_samples += 1
+
+    if scenario == "exam_burnout":
+        # 7 天期末连熬报警：前 4 天正常，近 3 天深睡骤降、静息心率偏高、压力升高、主观精力偏低
+        profiles = [
+            (6, 445, 98, 82, 59, 7600, 88, 40, 61, 26),
+            (5, 455, 104, 85, 58, 8400, 90, 42, 64, 24),
+            (4, 435, 96, 80, 60, 6900, 86, 38, 58, 29),
+            (3, 440, 100, 81, 59, 7250, 87, 39, 60, 27),
+            (2, 335, 54, 61, 64, 4100, 65, 22, 36, 52),
+            (1, 305, 42, 54, 67, 3400, 56, 16, 28, 64),
+            (0, 285, 34, 48, 70, 2850, 48, 12, 22, 72),
+        ]
+        for row in profiles:
+            add_metric(*row)
+        add_intraday_samples([(8, 48), (12, 36), (16, 26), (20, 22)])
+
+        for offset, act_type, title, hour, dur, note in [
+            (5, "walking", "操场晚间散步（演示）", 18, 30, "考前节奏稳定，放松走一圈"),
+            (4, "study", "课程笔记梳理（演示）", 10, 90, "专注度不错"),
+            (3, "walking", "食堂后林荫道散步（演示）", 19, 25, "状态平稳"),
+            (2, "study", "期末高数冲刺刷题（演示）", 21, 130, "开始熬夜赶进度"),
+            (1, "study", "熬夜整理实验报告（演示）", 22, 145, "眼睛发酸、肩颈僵硬"),
+        ]:
+            t_at = demo_time(today - timedelta(days=offset), hour)
+            db.add(
+                Activity(
+                    user_id=user_id,
+                    external_id=f"demo-burnout-{offset}-{act_type}",
+                    activity_type=act_type,
+                    title=title,
+                    started_at=t_at,
+                    duration_minutes=dur,
+                    notes=note,
+                    source="demo",
+                    is_demo=True,
+                    measured_at=t_at,
+                    synced_at=now,
+                )
+            )
+            seeded_activities += 1
+
+        today_act1_t = demo_time(today, 9)
+        today_act2_t = demo_time(today, 14)
+        act1 = Activity(
+            user_id=user_id,
+            external_id="demo-burnout-today-1",
+            activity_type="study",
+            title="期末通宵复习与刷题（演示）",
+            started_at=today_act1_t,
+            duration_minutes=150,
+            notes="连续用脑与看屏幕，深睡明显减少",
+            source="demo",
+            is_demo=True,
+            measured_at=today_act1_t,
+            synced_at=now,
+        )
+        act2 = Activity(
+            user_id=user_id,
+            external_id="demo-burnout-today-2",
+            activity_type="study",
+            title="图书馆久坐整理重点（演示）",
+            started_at=today_act2_t,
+            duration_minutes=95,
+            notes="肩颈发紧，眼疲劳明显",
+            source="demo",
+            is_demo=True,
+            measured_at=today_act2_t,
+            synced_at=now,
+        )
+        db.add_all([act1, act2])
+        db.flush()
+        seeded_activities += 2
+
+        checkin_rows = [
+            (6, 19, 4, 4, 2, ["轻松"], "作息正常，学习效率稳（演示记录）", None),
+            (5, 19, 4, 4, 2, ["专注"], "散步后睡眠很踏实（演示记录）", None),
+            (4, 19, 4, 4, 2, ["平稳"], "节奏舒适（演示记录）", None),
+            (3, 19, 4, 4, 2, ["轻松"], "考前状态还不错（演示记录）", None),
+            (2, 21, 2, 2, 4, ["熬夜", "紧绷"], "复习时间拉长，入睡变晚（演示记录）", None),
+            (1, 21, 2, 2, 5, ["用脑疲劳", "困倦"], "连续熬夜有点扛不住（演示记录）", None),
+            (0, 16, 1, 2, 5, ["熬夜", "用脑疲劳", "眼疲劳", "紧绷"], "眼睛发酸、静息心率也偏高（演示记录）", act2.id),
+        ]
+        for offset, hour, e_lvl, m_val, s_feel, tags, note, act_id in checkin_rows:
+            ct = demo_time(today - timedelta(days=offset), hour)
+            db.add(
+                MoodCheckin(
+                    user_id=user_id,
+                    checked_at=ct,
+                    energy_level=e_lvl,
+                    mood_valence=m_val,
+                    stress_feeling=s_feel,
+                    mood_tags=tags,
+                    note=note,
+                    context_activity_id=act_id,
+                    source="demo",
+                    is_demo=True,
+                    measured_at=ct,
+                    synced_at=now,
+                )
+            )
+            seeded_checkins += 1
+
+        db.commit()
+        return DemoSeedResponse(
+            scenario="exam_burnout",
+            seeded_metrics=seeded_metrics,
+            seeded_samples=seeded_samples,
+            seeded_activities=seeded_activities,
+            seeded_checkins=seeded_checkins,
+            message="已加载「期末连熬报警」7 天演示剧本（明确标注 is_demo=True，不计入个人真实基线）",
+        )
+
+    if scenario == "recovery_progress":
+        # 14 天微行动回升：前 7 天低谷负荷期，近 7 天坚持微行动后睡眠/电量/情绪正相关稳步回升
+        profiles = [
+            (13, 330, 48, 56, 68, 3600, 58, 18, 30, 63),
+            (12, 340, 50, 58, 67, 3900, 60, 19, 32, 61),
+            (11, 335, 49, 57, 68, 3750, 59, 18, 31, 62),
+            (10, 350, 54, 60, 66, 4200, 62, 21, 34, 58),
+            (9, 345, 52, 59, 67, 4050, 61, 20, 33, 60),
+            (8, 360, 56, 62, 66, 4550, 64, 23, 36, 56),
+            (7, 365, 58, 64, 65, 4800, 66, 24, 38, 54),
+            (6, 390, 68, 70, 64, 5800, 72, 29, 46, 46),
+            (5, 405, 74, 73, 63, 6300, 76, 32, 51, 42),
+            (4, 420, 82, 77, 62, 6900, 80, 35, 56, 38),
+            (3, 440, 90, 81, 60, 7500, 84, 38, 62, 33),
+            (2, 455, 96, 85, 59, 8200, 87, 41, 67, 29),
+            (1, 468, 104, 88, 58, 8850, 90, 44, 72, 25),
+            (0, 480, 112, 91, 57, 9400, 92, 46, 76, 23),
+        ]
+        for row in profiles:
+            add_metric(*row)
+        add_intraday_samples([(8, 92), (12, 84), (16, 78), (20, 76)])
+
+        # 前 7 天高负荷学习
+        for offset in (13, 12, 11, 10, 9, 8, 7):
+            st_t = demo_time(today - timedelta(days=offset), 15)
+            db.add(
+                Activity(
+                    user_id=user_id,
+                    external_id=f"demo-rec-study-{offset}",
+                    activity_type="study",
+                    title="连续高强度赶课设与复习（演示）",
+                    started_at=st_t,
+                    duration_minutes=120 + (offset % 3) * 10,
+                    notes="缺乏间歇放松，体感疲惫",
+                    source="demo",
+                    is_demo=True,
+                    measured_at=st_t,
+                    synced_at=now,
+                )
+            )
+            seeded_activities += 1
+
+        # 近 7 天坚持散步 + 轻养生穴位放松微行动（形成 5 天以上中置信正向关联）
+        for offset in (6, 4, 3, 1, 0):
+            wt = demo_time(today - timedelta(days=offset), 18)
+            db.add(
+                Activity(
+                    user_id=user_id,
+                    external_id=f"demo-rec-walk-{offset}",
+                    activity_type="walking",
+                    title="操场傍晚散步（演示）",
+                    started_at=wt,
+                    duration_minutes=25,
+                    avg_hr=101,
+                    calories=95,
+                    source="demo",
+                    is_demo=True,
+                    measured_at=wt,
+                    synced_at=now,
+                )
+            )
+            seeded_activities += 1
+
+        for offset in (5, 4, 2, 1, 0):
+            mt = demo_time(today - timedelta(days=offset), 21, 30)
+            db.add(
+                Activity(
+                    user_id=user_id,
+                    external_id=f"demo-rec-med-{offset}",
+                    activity_type="meditation",
+                    title="眼周肩颈穴位放松与呼吸吐纳（演示）",
+                    started_at=mt,
+                    duration_minutes=10,
+                    source="demo",
+                    is_demo=True,
+                    measured_at=mt,
+                    synced_at=now,
+                )
+            )
+            seeded_activities += 1
+
+        checkin_rows = [
+            (13, 20, 2, 2, 5, ["熬夜", "疲惫"], "熬夜赶工精力见底（演示记录）"),
+            (12, 20, 2, 2, 4, ["紧绷"], "肩颈酸紧（演示记录）"),
+            (11, 20, 2, 2, 5, ["用脑疲劳"], "复习效率下滑（演示记录）"),
+            (10, 20, 2, 2, 4, ["困倦"], "下午很困（演示记录）"),
+            (9, 20, 2, 2, 4, ["紧绷"], "需要调整节奏（演示记录）"),
+            (8, 20, 2, 2, 4, ["疲惫"], "尝试准备早点睡（演示记录）"),
+            (7, 20, 2, 2, 4, ["想透气"], "决定明天开始微行动（演示记录）"),
+            (6, 20, 3, 3, 3, ["平稳"], "第一天傍晚散步感觉好些（演示记录）"),
+            (5, 20, 3, 3, 3, ["放松"], "睡前做穴位放松更易安静（演示记录）"),
+            (4, 20, 4, 4, 2, ["轻松"], "散步+呼吸后入睡快了不少（演示记录）"),
+            (3, 20, 4, 4, 2, ["专注"], "白天精神明显更稳（演示记录）"),
+            (2, 20, 4, 4, 2, ["愉悦"], "保持微习惯第 5 天（演示记录）"),
+            (1, 20, 5, 5, 1, ["轻松", "充沛"], "睡眠深睡与心情同步回升（演示记录）"),
+            (0, 19, 5, 5, 1, ["有成就感", "恢复"], "坚持一周状态焕然一新（演示记录）"),
+        ]
+        for offset, hour, e_lvl, m_val, s_feel, tags, note in checkin_rows:
+            ct = demo_time(today - timedelta(days=offset), hour)
+            db.add(
+                MoodCheckin(
+                    user_id=user_id,
+                    checked_at=ct,
+                    energy_level=e_lvl,
+                    mood_valence=m_val,
+                    stress_feeling=s_feel,
+                    mood_tags=tags,
+                    note=note,
+                    source="demo",
+                    is_demo=True,
+                    measured_at=ct,
+                    synced_at=now,
+                )
+            )
+            seeded_checkins += 1
+
+        db.commit()
+        return DemoSeedResponse(
+            scenario="recovery_progress",
+            seeded_metrics=seeded_metrics,
+            seeded_samples=seeded_samples,
+            seeded_activities=seeded_activities,
+            seeded_checkins=seeded_checkins,
+            message="已加载「7 天微行动回升」14 天演示剧本（明确标注 is_demo=True，不计入个人真实基线）",
+        )
+
+    # 默认 5 天体验数据（保持完全向后兼容）
+    demo_profiles = [
+        (4, 410, int(round(410 * 0.22)), 76, 61, 5800, 78, 34, 48, 31),
+        (3, 365, int(round(365 * 0.22)), 68, 64, 4200, 70, 22, 33, 44),
+        (2, 445, int(round(445 * 0.22)), 83, 59, 8900, 86, 40, 62, 26),
+        (1, 390, int(round(390 * 0.22)), 72, 62, 7400, 75, 29, 45, 36),
+        (0, 425, int(round(425 * 0.22)), 79, 60, 6350, 82, 38, 54, 29),
+    ]
+
+    for row in demo_profiles:
+        add_metric(*row)
+    add_intraday_samples([(8, 82), (12, 68), (16, 38), (20, 54)])
 
     today_morning = demo_time(today, 9)
     today_afternoon = demo_time(today, 14, 30)
@@ -914,6 +1174,7 @@ def seed_demo_data(db: Session, user_id: str) -> DemoSeedResponse:
     db.commit()
 
     return DemoSeedResponse(
+        scenario="default",
         seeded_metrics=seeded_metrics,
         seeded_samples=seeded_samples,
         seeded_activities=2,

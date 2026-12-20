@@ -1,10 +1,10 @@
 <template>
   <div
     v-if="open"
-    class="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/55 backdrop-blur-sm p-4"
+    class="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/55 backdrop-blur-sm p-4 overflow-y-auto"
     @click.self="$emit('close')"
   >
-    <div class="w-full max-w-sm rounded-3xl bg-surface p-5 shadow-float border border-line space-y-4">
+    <div class="w-full max-w-sm max-h-[92dvh] overflow-y-auto rounded-3xl bg-surface p-5 shadow-float border border-line space-y-4">
       <!-- 弹窗顶栏 -->
       <div class="flex items-center justify-between">
         <div>
@@ -134,10 +134,99 @@
         </div>
       </div>
 
+      <!-- 一键模拟异常触发主动 Agent -->
+      <div v-if="isLoggedIn" class="space-y-2.5">
+        <button
+          @click="triggerWatchAnomaly"
+          :disabled="agentBusy"
+          class="w-full rounded-2xl bg-amber-500 text-white py-2.5 px-4 text-xs font-semibold hover:bg-amber-600 transition shadow-soft disabled:opacity-60"
+        >
+          {{ agentBusy ? '正在感知异常并生成 3 步推理...' : '⚡ 模拟手表异常 · 触发主动 Agent' }}
+        </button>
+
+        <!-- 紧凑 3 步透明推理卡片 -->
+        <div
+          v-if="agentRec?.agent_trace"
+          class="rounded-2xl bg-canvas border border-amber-300/70 p-3.5 space-y-2.5 text-xs"
+        >
+          <div class="flex items-center justify-between gap-2">
+            <div class="flex items-center gap-1.5 min-w-0">
+              <span class="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-amber-100 text-amber-900 shrink-0">
+                {{ agentAlertLabel(agentRec.agent_trace.perception.alert_level) }}
+              </span>
+              <span class="text-[11px] font-semibold text-ink truncate">主动 Agent 3 步推理</span>
+            </div>
+            <span class="px-2 py-0.5 rounded-full text-[10px] bg-surface border border-line text-ink-muted shrink-0">
+              {{ agentRec.agent_trace.mode === 'llm' ? 'LLM 脱敏' : '本地规则' }}
+            </span>
+          </div>
+
+          <!-- 1. 感知 -->
+          <div class="rounded-xl bg-surface p-2.5 border border-line/70 space-y-1">
+            <div class="text-[10px] font-semibold text-amber-800">1. 穿戴异常感知</div>
+            <div class="text-[11px] font-medium text-ink">{{ agentRec.agent_trace.perception.headline }}</div>
+            <div class="flex flex-wrap gap-1 pt-0.5">
+              <span
+                v-for="(trig, idx) in agentRec.agent_trace.perception.triggers"
+                :key="idx"
+                class="px-1.5 py-0.5 rounded-md bg-amber-50 text-amber-900 text-[10px] tabular-nums"
+              >
+                {{ trig }}
+              </span>
+            </div>
+          </div>
+
+          <!-- 2. 归因 -->
+          <div class="rounded-xl bg-surface p-2.5 border border-line/70 space-y-1">
+            <div class="text-[10px] font-semibold text-brand-700">2. 个性化决策归因</div>
+            <ul class="space-y-0.5 text-[10px] text-ink-muted leading-snug">
+              <li v-for="(fac, idx) in agentRec.agent_trace.reasoning.factors.slice(0, 3)" :key="idx">
+                • {{ fac }}
+              </li>
+            </ul>
+          </div>
+
+          <!-- 3. 干预与播报 -->
+          <div class="rounded-xl bg-surface p-2.5 border border-emerald-200/80 space-y-1.5">
+            <div class="flex items-center justify-between gap-2">
+              <span class="text-[10px] font-semibold text-emerald-700">3. 主动干预动作</span>
+              <span class="px-1.5 py-0.5 rounded-full text-[10px] bg-emerald-50 text-emerald-700">
+                {{ agentRec.agent_trace.intervention.style_tag === '中式轻养生' ? '🌿 中式轻养生' : agentRec.agent_trace.intervention.style_tag }} · {{ agentRec.agent_trace.intervention.duration_minutes }}分钟
+              </span>
+            </div>
+            <div class="text-[11px] font-semibold text-ink">
+              {{ agentRec.agent_trace.intervention.micro_action_title }}
+            </div>
+            <p class="text-[10px] text-ink-muted leading-relaxed">
+              🎧 {{ agentRec.agent_trace.intervention.earphone_script }}
+            </p>
+            <div class="flex gap-1.5 pt-1">
+              <button
+                @click="speakText(agentRec.agent_trace.intervention.earphone_script)"
+                class="flex-1 rounded-xl bg-brand-50 text-brand-700 py-1.5 text-[11px] font-medium hover:bg-brand-100 transition"
+              >
+                {{ speaking ? '停止播报' : '重播耳机语音' }}
+              </button>
+              <button
+                @click="acceptAndFeedbackAgent"
+                :disabled="agentAdopted || agentFeedbackBusy"
+                class="flex-1 rounded-xl bg-brand-600 text-white py-1.5 text-[11px] font-semibold hover:bg-brand-700 transition disabled:opacity-60"
+              >
+                {{ agentAdopted ? '已采纳并反馈 ✓' : (agentFeedbackBusy ? '保存中...' : '采纳并反馈') }}
+              </button>
+            </div>
+          </div>
+
+          <p class="text-[10px] text-ink-subtle leading-snug">
+            {{ agentRec.agent_trace.disclaimer }}
+          </p>
+        </div>
+      </div>
+
       <!-- 多设备协同分工说明 -->
       <div class="rounded-2xl bg-canvas px-3.5 py-2.5 border border-line/80 text-[11px] text-ink-muted leading-relaxed">
         <span class="font-semibold text-ink">多设备协同分工：</span>
-        手表负责抬腕速览与 3 秒打卡 · 耳机提供不打扰的简短陪伴 · 手机端承接完整时间线、兴趣探索与周报复盘。
+        手表负责抬腕速览、异常触发与 3 秒打卡 · 耳机提供不打扰的简短陪伴 · 手机端与小橘猫同步响应并承接完整闭环。
       </div>
     </div>
   </div>
@@ -160,6 +249,11 @@ const busy = ref(false)
 const watchToast = ref('')
 const briefReply = ref('')
 const canSpeak = true
+const agentBusy = ref(false)
+const agentFeedbackBusy = ref(false)
+const agentAdopted = ref(false)
+const agentRec = ref(null)
+const speaking = ref(false)
 let watchAudio = null
 let watchAudioUrl = ''
 
@@ -249,15 +343,21 @@ function stopWatchAudio() {
     URL.revokeObjectURL(watchAudioUrl)
     watchAudioUrl = ''
   }
+  speaking.value = false
 }
 
-async function speakBrief() {
-  if (!briefReply.value) return
+async function speakText(text) {
+  if (!text) return
+  if (speaking.value) {
+    stopWatchAudio()
+    return
+  }
   stopWatchAudio()
+  speaking.value = true
   try {
     const blob = await apiFetchBlob('/companion/tts', {
       method: 'POST',
-      body: JSON.stringify({ text: briefReply.value })
+      body: JSON.stringify({ text })
     })
     watchAudioUrl = URL.createObjectURL(blob)
     watchAudio = new Audio(watchAudioUrl)
@@ -266,6 +366,82 @@ async function speakBrief() {
     await watchAudio.play()
   } catch {
     stopWatchAudio()
+  }
+}
+
+async function speakBrief() {
+  await speakText(briefReply.value)
+}
+
+function agentAlertLabel(level) {
+  return {
+    burnout_alert: '熬夜负荷预警',
+    attention: '轻度波动关注',
+    normal: '状态平稳'
+  }[level] || '状态关注'
+}
+
+async function triggerWatchAnomaly() {
+  if (!isLoggedIn.value || agentBusy.value) return
+  agentBusy.value = true
+  agentAdopted.value = false
+  watchToast.value = ''
+  try {
+    const rec = await apiRequest('/recommendations/generate', {
+      method: 'POST',
+      body: JSON.stringify({
+        available_minutes: 5,
+        trigger_source: 'watch_anomaly',
+        focus_tag: 'auto'
+      })
+    })
+    agentRec.value = rec
+    const script = rec?.agent_trace?.intervention?.earphone_script
+    if (script) {
+      briefReply.value = script
+      stopWatchAudio()
+      speakText(script)
+    }
+    window.dispatchEvent(new CustomEvent('mindmate-agent-event', { detail: { recommendation: rec } }))
+  } catch {
+    watchToast.value = '触发失败，请稍后重试'
+  } finally {
+    agentBusy.value = false
+  }
+}
+
+async function acceptAndFeedbackAgent() {
+  if (!agentRec.value || agentAdopted.value || agentFeedbackBusy.value) return
+  agentFeedbackBusy.value = true
+  try {
+    if (agentRec.value.status === 'pending' && agentRec.value.suggestions?.length) {
+      const updated = await apiRequest(`/recommendations/${agentRec.value.id}/decision`, {
+        method: 'POST',
+        body: JSON.stringify({ decision: 'accepted', suggestion_index: 0 })
+      })
+      agentRec.value = updated
+    }
+    if (agentRec.value.status === 'accepted' || agentRec.value.status === 'modified') {
+      await apiRequest('/feedback', {
+        method: 'POST',
+        body: JSON.stringify({
+          recommendation_id: agentRec.value.id,
+          pleasure_score: 5,
+          engagement_score: 4,
+          recovery_effect: 'helped',
+          would_repeat: true,
+          comment: '手表端采纳 3 分钟微行动并完成反馈'
+        })
+      })
+    }
+    agentAdopted.value = true
+    watchToast.value = '已采纳并回流学习画像 ✓'
+    window.dispatchEvent(new CustomEvent('mindmate-status-updated'))
+    window.dispatchEvent(new CustomEvent('mindmate-agent-event', { detail: { recommendation: agentRec.value } }))
+  } catch {
+    watchToast.value = '反馈保存失败，请稍后再试'
+  } finally {
+    agentFeedbackBusy.value = false
   }
 }
 
