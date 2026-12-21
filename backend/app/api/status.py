@@ -31,11 +31,18 @@ router = APIRouter(tags=["status"])
 @router.get("/status/today", response_model=TodayStatusResponse)
 def read_today_status(
     target_date: date | None = Query(default=None),
+    prefer_demo: bool = Query(default=False),
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
     """获取今日（或指定日期）的穿戴状态、数据完整度、基线对比、活动时间线与主观反馈。"""
-    return get_today_status(db, current_user.id, target_date, current_user.timezone)
+    return get_today_status(
+        db,
+        current_user.id,
+        target_date,
+        current_user.timezone,
+        prefer_demo=prefer_demo,
+    )
 
 
 @router.post("/checkins", response_model=MoodCheckinResponse, status_code=status.HTTP_201_CREATED)

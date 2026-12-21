@@ -1092,11 +1092,16 @@ async function runProactiveAgent(triggerSource = 'today_card', focusTag = 'auto'
       body: JSON.stringify({
         available_minutes: 5,
         trigger_source: triggerSource,
-        focus_tag: focusTag
+        focus_tag: focusTag,
+        prefer_demo: Boolean(activeScenario.value)
       })
     })
     agentRec.value = rec
-    window.dispatchEvent(new CustomEvent('mindmate-agent-event', { detail: { recommendation: rec } }))
+    window.dispatchEvent(
+      new CustomEvent('mindmate-agent-event', {
+        detail: { recommendation: rec, feedbackDone: false }
+      })
+    )
   } catch (e) {
     errorMsg.value = e.message || '生成主动推理失败'
   } finally {
@@ -1418,7 +1423,24 @@ async function loadTodayStatus() {
   }
   errorMsg.value = ''
   try {
-    statusData.value = await apiRequest('/status/today')
+    let wantDemo = Boolean(activeScenario.value)
+    if (!wantDemo) {
+      try {
+        wantDemo = Boolean(sessionStorage.getItem('mindmate_demo_scenario'))
+      } catch {
+        wantDemo = false
+      }
+    }
+    const url = wantDemo ? '/status/today?prefer_demo=true' : '/status/today'
+    statusData.value = await apiRequest(url)
+    if (!statusData.value?.has_demo_data && activeScenario.value) {
+      activeScenario.value = ''
+      try {
+        sessionStorage.removeItem('mindmate_demo_scenario')
+      } catch {
+        // ignore
+      }
+    }
   } catch (e) {
     errorMsg.value = e.message
   }
@@ -1484,6 +1506,9 @@ function handleExternalAgentEvent(ev) {
   const rec = ev.detail?.recommendation
   if (rec?.agent_trace) {
     agentRec.value = rec
+    if (typeof ev.detail?.feedbackDone === 'boolean') {
+      agentFeedbackDone.value = ev.detail.feedbackDone
+    }
   }
 }
 

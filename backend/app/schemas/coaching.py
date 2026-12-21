@@ -95,6 +95,7 @@ class RecommendationGenerateRequest(BaseModel):
     available_minutes: int | None = Field(default=None, ge=3, le=120)
     trigger_source: Literal["manual", "watch_anomaly", "today_card"] = "manual"
     focus_tag: Literal["auto", "tcm_wellness", "movement", "rest", "creative"] = "auto"
+    prefer_demo: bool = False
 
 
 class RecommendationDecisionRequest(BaseModel):

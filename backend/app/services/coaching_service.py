@@ -375,13 +375,25 @@ def _build_perception_signals(
     user: User,
     target: date,
     trigger_source: str = "manual",
+    prefer_demo: bool = False,
 ) -> dict:
     """
     构建严格脱敏的穿戴感知信号（仅包含数值统计与来源枚举，绝不含用户ID/用户名/原始备注文本）。
-    优先使用真实穿戴与打卡数据；若无真实数据则单独读取演示数据并明确标记 source_kind='demo'，
+    默认优先使用真实穿戴与打卡数据；当用户处于演示剧本模式（prefer_demo=True）且存在演示指标时读取演示指标，
     绝不修改 _build_context 的真实基线统计与 baseline_ready 门控。
     """
     start = target - timedelta(days=13)
+    demo_metrics = (
+        db.query(WearableMetric)
+        .filter(
+            WearableMetric.user_id == user.id,
+            WearableMetric.is_demo.is_(True),
+            WearableMetric.metric_date >= start,
+            WearableMetric.metric_date <= target,
+        )
+        .order_by(WearableMetric.metric_date.asc())
+        .all()
+    )
     real_metrics = (
         db.query(WearableMetric)
         .filter(
@@ -393,21 +405,13 @@ def _build_perception_signals(
         .order_by(WearableMetric.metric_date.asc())
         .all()
     )
-    if real_metrics:
+    if prefer_demo and demo_metrics:
+        metrics = demo_metrics
+        source_kind = "demo"
+    elif real_metrics:
         metrics = real_metrics
         source_kind = "real"
     else:
-        demo_metrics = (
-            db.query(WearableMetric)
-            .filter(
-                WearableMetric.user_id == user.id,
-                WearableMetric.is_demo.is_(True),
-                WearableMetric.metric_date >= start,
-                WearableMetric.metric_date <= target,
-            )
-            .order_by(WearableMetric.metric_date.asc())
-            .all()
-        )
         metrics = demo_metrics
         source_kind = "demo" if demo_metrics else "none"
 
@@ -944,7 +948,8 @@ def _call_llm(
         "所有文字使用面向大学生的自然中文，不要出现字段名或代码写法。"
         "可适度融入轻量化生活节律或穴位放松微行动（如攒竹/太阳穴/内关/肩井轻柔按压、4-6 呼吸吐纳、晚间减屏泡脚），"
         "作为 style_tag=中式轻养生 的非医疗生活方式参考选项；严禁诊断或宣称疗效。"
-        "earphone_script 控制在 45 字以内、温暖口语适合语音播报；pet_bubble 30 字以内。"
+        "earphone_script 控制在 45 字以内、温暖口语适合语音播报；pet_bubble 30 字以内；agent_trace.intervention.micro_action_title 必须与 suggestions[0].title 完全一致，且 earphone_script 和 pet_bubble 需围绕该动作展开。"
+        "当 perception_signals.source_kind 为 demo 或 watch_simulated 时，请在 observation 与 agent_trace 中基于该演示/模拟信号给出前后一致的状态解读，并在 uncertainty 中说明当前基于演示/模拟数据、真实个人基线尚未建立。"
         "必须参考 learning_profile：避免推荐 deprioritized_categories 中的类别，优先结合 preferred_categories 和高亲和度 interest_preferences。"
         "只能使用允许的 category 和 duration。把用户自我报告与穿戴测量清楚区分；"
         "心率、睡眠、压力、Body Battery 不能直接推断情绪，不得诊断或治疗，不要夸大因果。"
@@ -1035,14 +1040,23 @@ def generate_recommendation(
     available_minutes: int | None = None,
     trigger_source: str = "manual",
     focus_tag: str = "auto",
+    prefer_demo: bool = False,
 ) -> Recommendation:
     preference = get_or_create_preferences(db, user.id)
     local_tz = _local_tz(user)
     now = datetime.now(timezone.utc)
     today = now.astimezone(local_tz).date()
     context = _build_context(db, user, today)
-    perception_signals = _build_perception_signals(db, user, today, trigger_source=trigger_source)
+    perception_signals = _build_perception_signals(
+        db,
+        user,
+        today,
+        trigger_source=trigger_source,
+        prefer_demo=prefer_demo,
+    )
     quiet = _in_quiet_hours(now, preference.quiet_hours or {}, local_tz)
+    interactive_trigger = trigger_source in {"watch_anomaly", "today_card"}
+    quiet_passive_block = quiet and not interactive_trigger
 
     top_interests = (
         db.query(Interest)
@@ -1066,14 +1080,24 @@ def generate_recommendation(
         top_interests=top_interests,
         available_minutes=available_minutes,
         focus_tag=focus_tag,
-        quiet=quiet,
+        quiet=quiet_passive_block,
     )
+    if quiet and interactive_trigger:
+        extra_factors = [
+            *rule_trace.reasoning.factors[:5],
+            "静默时段保护：已熔断外部模型调用，仅由本地规则响应主动操作",
+        ]
+        rule_trace = rule_trace.model_copy(
+            update={"reasoning": rule_trace.reasoning.model_copy(update={"factors": extra_factors})}
+        )
     final_trace = rule_trace
     used_fallback = True
     reason = "规则引擎生成；已结合近期状态、偏好与历史反馈，不作情绪猜测或医学结论。"
-    if quiet:
+    if quiet_passive_block:
         insight.suggestions = []
         reason = "当前处于用户设置的静默时段；不调用外部模型，也不推送建议。"
+    elif quiet and interactive_trigger:
+        reason = "当前处于用户设置的静默时段；已暂停外部模型调用，仅由本地规则响应你的主动触发。"
     elif preference.allow_ai_analysis and settings.llm_api_key:
         try:
             insight = _call_llm(
@@ -1100,7 +1124,7 @@ def generate_recommendation(
     elif not settings.llm_api_key:
         reason = "未配置 LLM API Key；仅使用本地规则生成建议。"
 
-    if insight.suggestions and not quiet:
+    if insight.suggestions and not quiet_passive_block:
         lead = insight.suggestions[0]
         upd = {
             "micro_action_title": lead.title,
@@ -1108,7 +1132,12 @@ def generate_recommendation(
             "duration_minutes": lead.duration_minutes,
             "style_tag": lead.style_tag or final_trace.intervention.style_tag,
         }
-        if lead.title != final_trace.intervention.micro_action_title:
+        # 规则回退或模型未提供完整一致动作时，重生成匹配的播报词和桌宠气泡；
+        # 若 LLM 已为同类别动作生成定制口语播报，仅对齐标题/时长而不覆盖定制文案
+        llm_provided_trace = (not used_fallback) and (insight.agent_trace is not None)
+        if lead.title != final_trace.intervention.micro_action_title and (
+            not llm_provided_trace or lead.category != final_trace.intervention.category
+        ):
             upd.update(
                 _build_synced_intervention_copy(
                     lead,
@@ -1121,7 +1150,7 @@ def generate_recommendation(
 
     # 演示剧本/手表模拟模式下，让 Recommendation 顶层摘要与 3 步推理保持语义一致，避免自相矛盾
     source_kind = perception_signals.get("source_kind")
-    if used_fallback and not quiet and source_kind in {"demo", "watch_simulated"}:
+    if used_fallback and not quiet_passive_block and source_kind in {"demo", "watch_simulated"}:
         tag = "【演示剧本感知】" if source_kind == "demo" else "【手表异常模拟】"
         top_triggers = "；".join(final_trace.perception.triggers[:3])
         insight.observation = (

@@ -1,6 +1,7 @@
 import json
 
 from app.config import settings
+from app.services.coaching_service import _in_quiet_hours as _real_in_quiet_hours
 
 
 def _register_and_headers(client, username: str):
@@ -371,4 +372,82 @@ def test_demo_mode_recommendation_observation_aligns_with_agent_trace(test_env, 
         assert "医疗诊断" in item["uncertainty"]
         if scenario == "exam_burnout":
             assert any("实时主观打卡" in f for f in item["agent_trace"]["reasoning"]["factors"])
+
+
+def test_prefer_demo_on_account_with_historical_real_garmin_data(test_env, monkeypatch):
+    """已有历史真实 Garmin 导入记录的账号在开启演示剧本时，prefer_demo=True 可正常预览演示状态与推理，且绝不污染真实基线。"""
+    client = test_env["client"]
+    _, headers = _register_and_headers(client, "real_plus_demo_user")
+    monkeypatch.setattr(settings, "llm_api_key", "")
+
+    real_uds = [
+        {"calendarDate": "2026-11-26", "restingHeartRate": 56, "totalSteps": 9100, "sleepSeconds": 27000},
+        {"calendarDate": "2026-11-27", "restingHeartRate": 57, "totalSteps": 8800, "sleepSeconds": 26400},
+        {"calendarDate": "2026-11-28", "restingHeartRate": 55, "totalSteps": 9500, "sleepSeconds": 27600},
+    ]
+    imp = client.post(
+        "/api/v1/garmin/import-file",
+        headers=headers,
+        files={"file": ("UDSFile_nov.json", json.dumps(real_uds).encode("utf-8"), "application/json")},
+    )
+    assert imp.status_code == 200
+
+    # 加载期末连熬 7 天演示剧本
+    client.post("/api/v1/demo/seed", headers=headers, json={"scenario": "exam_burnout"})
+
+    # 默认 prefer_demo=false：优先返回真实导入的最新记录（2026-11-28）
+    st_default = client.get("/api/v1/status/today", headers=headers).json()
+    assert st_default["latest_metric"]["is_demo"] is False
+    assert st_default["latest_metric"]["resting_hr"] == 55
+
+    # prefer_demo=true：今日状态展示刚切换的演示剧本（心率 70、电量 22），同时真实天数仍严格为 3
+    st_demo = client.get("/api/v1/status/today?prefer_demo=true", headers=headers).json()
+    assert st_demo["latest_metric"]["is_demo"] is True
+    assert st_demo["latest_metric"]["resting_hr"] == 70
+    assert st_demo["latest_metric"]["body_battery_current"] == 22
+    assert st_demo["completeness"]["valid_real_days"] == 3
+    assert st_demo["completeness"]["demo_days"] == 7
+
+    # 生成主动 Agent 推理（prefer_demo=true）也能准确感知演示连熬异常
+    rec = client.post(
+        "/api/v1/recommendations/generate",
+        headers=headers,
+        json={"available_minutes": 5, "trigger_source": "today_card", "prefer_demo": True},
+    )
+    assert rec.status_code == 201
+    assert rec.json()["agent_trace"]["perception"]["alert_level"] == "burnout_alert"
+
+
+def test_quiet_hours_clock_window_and_interactive_late_night_trigger(test_env, monkeypatch):
+    """直接验证跨午夜静默窗口计算，以及夜间 23:30 后主动点击演示/手表异常仍能本地响应且不调外部 LLM。"""
+    from datetime import datetime, timezone
+    from zoneinfo import ZoneInfo
+
+    tz = ZoneInfo("Asia/Shanghai")
+    qh = {"start": "23:30", "end": "07:30"}
+    assert _real_in_quiet_hours(datetime(2026, 12, 21, 15, 45, tzinfo=timezone.utc), qh, tz) is True  # 23:45 CST
+    assert _real_in_quiet_hours(datetime(2026, 12, 21, 18, 15, tzinfo=timezone.utc), qh, tz) is True  # 02:15 CST
+    assert _real_in_quiet_hours(datetime(2026, 12, 21, 6, 0, tzinfo=timezone.utc), qh, tz) is False   # 14:00 CST
+
+    client = test_env["client"]
+    _, headers = _register_and_headers(client, "late_night_demo_user")
+    monkeypatch.setattr(settings, "llm_api_key", "configured-secret")
+    monkeypatch.setattr("app.services.coaching_service._in_quiet_hours", lambda *args: True)
+    monkeypatch.setattr(
+        "app.services.coaching_service.httpx.post",
+        lambda *a, **kw: (_ for _ in ()).throw(AssertionError("LLM must be skipped during quiet hours")),
+    )
+
+    late_watch = client.post(
+        "/api/v1/recommendations/generate",
+        headers=headers,
+        json={"available_minutes": 5, "trigger_source": "watch_anomaly"},
+    )
+    assert late_watch.status_code == 201, late_watch.text
+    lw = late_watch.json()
+    assert lw["is_fallback"] is True
+    assert len(lw["suggestions"]) >= 1
+    assert "静默时段" in lw["reason"]
+
+
 

@@ -26,6 +26,8 @@ def test_env(tmp_path, monkeypatch):
     monkeypatch.setattr(settings, "storage_dir", str(storage_dir))
     monkeypatch.setattr(settings, "llm_api_key", "secret-test-llm-key-should-never-leak")
     monkeypatch.setattr(settings, "garmin_personal_api_key", "secret-garmin-key-should-never-leak")
+    # 避免在夜间 23:30~07:30 运行 pytest 时因真实挂钟进入默认静默时段而导致常规推荐测试波动
+    monkeypatch.setattr("app.services.coaching_service._in_quiet_hours", lambda *args: False)
     user_cache._memory.clear()
 
     engine = create_engine(

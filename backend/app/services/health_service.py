@@ -204,6 +204,7 @@ def get_today_status(
     user_id: str,
     target_date: date | None = None,
     timezone_name: str = "UTC",
+    prefer_demo: bool = False,
 ) -> TodayStatusResponse:
     """聚合今日（或指定日期）的穿戴指标、完整度门控、基线对比、活动时间线与主观打卡。"""
     try:
@@ -213,17 +214,31 @@ def get_today_status(
     target = target_date or datetime.now(local_tz).date()
     completeness = evaluate_data_completeness(db, user_id)
 
-    # 优先取 target_date 当天真实数据；若当天无真实数据，再查最近一条真实记录，最后才回退演示数据
-    latest_metric = (
-        db.query(WearableMetric)
-        .filter(
-            WearableMetric.user_id == user_id,
-            WearableMetric.metric_date == target,
-            WearableMetric.is_demo.is_(False),
+    latest_metric = None
+    if prefer_demo:
+        latest_metric = (
+            db.query(WearableMetric)
+            .filter(
+                WearableMetric.user_id == user_id,
+                WearableMetric.metric_date <= target,
+                WearableMetric.is_demo.is_(True),
+            )
+            .order_by(WearableMetric.metric_date.desc(), WearableMetric.synced_at.desc())
+            .first()
         )
-        .order_by(WearableMetric.synced_at.desc())
-        .first()
-    )
+
+    # 默认优先取 target_date 当天真实数据；若当天无真实数据，再查最近一条真实记录，最后才回退演示数据
+    if latest_metric is None:
+        latest_metric = (
+            db.query(WearableMetric)
+            .filter(
+                WearableMetric.user_id == user_id,
+                WearableMetric.metric_date == target,
+                WearableMetric.is_demo.is_(False),
+            )
+            .order_by(WearableMetric.synced_at.desc())
+            .first()
+        )
     if latest_metric is None:
         latest_metric = (
             db.query(WearableMetric)
@@ -249,17 +264,17 @@ def get_today_status(
     display_date = latest_metric.metric_date if latest_metric else target
     day_start, day_end = _local_day_bounds_utc(display_date, timezone_name)
 
-    recent_samples = (
-        db.query(WearableSample)
-        .filter(
-            WearableSample.user_id == user_id,
-            WearableSample.sample_type.notin_(["weight_kg", "body_fat_pct"]),
-            WearableSample.sample_time >= day_start,
-            WearableSample.sample_time < day_end,
-        )
-        .order_by(WearableSample.sample_time.asc())
-        .all()
+    sample_query = db.query(WearableSample).filter(
+        WearableSample.user_id == user_id,
+        WearableSample.sample_type.notin_(["weight_kg", "body_fat_pct"]),
+        WearableSample.sample_time >= day_start,
+        WearableSample.sample_time < day_end,
     )
+    if latest_metric is not None:
+        sample_query = sample_query.filter(
+            WearableSample.is_demo.is_(bool(latest_metric.is_demo))
+        )
+    recent_samples = sample_query.order_by(WearableSample.sample_time.asc()).all()
 
     act_start, act_end = _local_day_bounds_utc(target, timezone_name)
     timeline_activities = (

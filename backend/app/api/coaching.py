@@ -46,12 +46,14 @@ def create_recommendation(
     available_minutes = payload.available_minutes if payload else None
     trigger_source = payload.trigger_source if payload else "manual"
     focus_tag = payload.focus_tag if payload else "auto"
+    prefer_demo = payload.prefer_demo if payload else False
     return generate_recommendation(
         db,
         current_user,
         available_minutes=available_minutes,
         trigger_source=trigger_source,
         focus_tag=focus_tag,
+        prefer_demo=prefer_demo,
     )
 
 

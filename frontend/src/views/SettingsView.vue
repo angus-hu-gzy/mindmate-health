@@ -408,6 +408,7 @@ async function handleDeleteAccount() {
   try {
     await apiRequest('/me', { method: 'DELETE' })
     setAuthToken('')
+    clearLocalChatCache()
     token.value = ''
     profile.value = null
     prefs.value = null
@@ -420,6 +421,7 @@ async function handleDeleteAccount() {
 
 function clearLocalChatCache() {
   try {
+    sessionStorage.removeItem('mindmate_demo_scenario')
     Object.keys(localStorage)
       .filter((k) => k.startsWith('mindmate_chat_'))
       .forEach((k) => localStorage.removeItem(k))

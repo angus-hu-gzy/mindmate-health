@@ -738,7 +738,13 @@ function onPointerUp(e) {
 async function syncStatus() {
   if (!getAuthToken()) return
   try {
-    const data = await apiRequest('/status/today')
+    let wantDemo = false
+    try {
+      wantDemo = Boolean(sessionStorage.getItem('mindmate_demo_scenario'))
+    } catch {
+      wantDemo = false
+    }
+    const data = await apiRequest(wantDemo ? '/status/today?prefer_demo=true' : '/status/today')
     latestBattery.value = data?.latest_metric?.body_battery_current ?? null
     latestStress.value = data?.latest_metric?.stress_avg ?? null
     if (data?.spark?.lit_today) petMood.value = 'spark'

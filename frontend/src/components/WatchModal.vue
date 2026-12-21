@@ -281,10 +281,19 @@ function formatSleep(mins) {
   return `${h}h${m}m`
 }
 
+function isDemoPreferred() {
+  try {
+    return Boolean(sessionStorage.getItem('mindmate_demo_scenario'))
+  } catch {
+    return false
+  }
+}
+
 async function loadWatchStatus() {
   if (!isLoggedIn.value) return
   try {
-    statusData.value = await apiRequest('/status/today')
+    const url = isDemoPreferred() ? '/status/today?prefer_demo=true' : '/status/today'
+    statusData.value = await apiRequest(url)
   } catch {
     // 忽略未登录或网络错误
   }
@@ -307,6 +316,7 @@ async function sendWatchCheckin(preset) {
     })
     watchToast.value = '已同步至手机端 ✓'
     await loadWatchStatus()
+    window.dispatchEvent(new CustomEvent('mindmate-status-updated'))
   } catch {
     watchToast.value = '同步失败'
   } finally {
@@ -392,7 +402,8 @@ async function triggerWatchAnomaly() {
       body: JSON.stringify({
         available_minutes: 5,
         trigger_source: 'watch_anomaly',
-        focus_tag: 'auto'
+        focus_tag: 'auto',
+        prefer_demo: isDemoPreferred()
       })
     })
     agentRec.value = rec
@@ -402,7 +413,11 @@ async function triggerWatchAnomaly() {
       stopWatchAudio()
       speakText(script)
     }
-    window.dispatchEvent(new CustomEvent('mindmate-agent-event', { detail: { recommendation: rec } }))
+    window.dispatchEvent(
+      new CustomEvent('mindmate-agent-event', {
+        detail: { recommendation: rec, feedbackDone: false }
+      })
+    )
   } catch {
     watchToast.value = '触发失败，请稍后重试'
   } finally {
@@ -437,7 +452,11 @@ async function acceptAndFeedbackAgent() {
     agentAdopted.value = true
     watchToast.value = '已采纳并回流学习画像 ✓'
     window.dispatchEvent(new CustomEvent('mindmate-status-updated'))
-    window.dispatchEvent(new CustomEvent('mindmate-agent-event', { detail: { recommendation: agentRec.value } }))
+    window.dispatchEvent(
+      new CustomEvent('mindmate-agent-event', {
+        detail: { recommendation: agentRec.value, feedbackDone: true }
+      })
+    )
   } catch {
     watchToast.value = '反馈保存失败，请稍后再试'
   } finally {
