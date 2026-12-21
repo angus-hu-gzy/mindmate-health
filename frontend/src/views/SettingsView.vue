@@ -335,6 +335,11 @@ async function handleSeedDemo(scenario = 'default') {
       method: 'POST',
       body: JSON.stringify({ scenario })
     })
+    try {
+      sessionStorage.setItem('mindmate_demo_scenario', scenario)
+    } catch {
+      // ignore storage errors
+    }
     window.dispatchEvent(new CustomEvent('mindmate-status-updated'))
     message.value = res.message
   } catch (e) {
@@ -347,6 +352,11 @@ async function handleClearDemo() {
   message.value = ''
   try {
     const res = await apiRequest('/demo/clear', { method: 'DELETE' })
+    try {
+      sessionStorage.removeItem('mindmate_demo_scenario')
+    } catch {
+      // ignore storage errors
+    }
     window.dispatchEvent(new CustomEvent('mindmate-status-updated'))
     message.value = `已清除演示数据（指标 ${res.deleted_metrics} 条，活动 ${res.deleted_activities} 条）`
   } catch (e) {

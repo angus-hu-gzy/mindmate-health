@@ -46,6 +46,23 @@
           </div>
         </div>
 
+        <div class="flex items-center gap-1.5 bg-canvas p-1 rounded-full border border-line/80 w-fit">
+          <button
+            @click="setPreferDemo(true)"
+            class="px-3 py-1 rounded-full text-[11px] font-medium transition"
+            :class="preferDemo ? 'bg-warm-100 text-warm-700 shadow-soft' : 'text-ink-muted hover:text-ink'"
+          >
+            演示剧本趋势
+          </button>
+          <button
+            @click="setPreferDemo(false)"
+            class="px-3 py-1 rounded-full text-[11px] font-medium transition"
+            :class="!preferDemo ? 'bg-surface text-brand-700 shadow-soft' : 'text-ink-muted hover:text-ink'"
+          >
+            仅看真实记录
+          </button>
+        </div>
+
         <p v-if="report?.data_notice" class="text-xs text-ink-muted leading-relaxed">
           {{ report.data_notice }}
         </p>
@@ -255,7 +272,15 @@ const ACTIVITY_LABELS = {
 }
 
 const isLoggedIn = computed(() => Boolean(getAuthToken()))
-const days = ref(7)
+const initialScenario = (() => {
+  try {
+    return sessionStorage.getItem('mindmate_demo_scenario') || ''
+  } catch {
+    return ''
+  }
+})()
+const preferDemo = ref(Boolean(initialScenario))
+const days = ref(initialScenario === 'recovery_progress' ? 14 : 7)
 const report = ref(null)
 const errorMsg = ref('')
 
@@ -271,7 +296,8 @@ async function loadReport() {
   if (!isLoggedIn.value) return
   errorMsg.value = ''
   try {
-    report.value = await apiRequest(`/reports/weekly?days=${days.value}`)
+    const query = preferDemo.value ? `&prefer_demo=true` : ''
+    report.value = await apiRequest(`/reports/weekly?days=${days.value}${query}`)
   } catch (err) {
     errorMsg.value = err.message
   }
@@ -279,6 +305,12 @@ async function loadReport() {
 
 function selectDays(d) {
   days.value = d
+  loadReport()
+}
+
+function setPreferDemo(val) {
+  if (preferDemo.value === val) return
+  preferDemo.value = val
   loadReport()
 }
 

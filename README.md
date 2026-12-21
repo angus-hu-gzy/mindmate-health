@@ -1,67 +1,74 @@
 # MindMate — 面向大学生的 AI 身心健康与生活成长伙伴
 
-> 阶段 1～4 的核心实现已全部接入：Garmin 导入、数据完整度、今日状态、用户反馈、身心趋势分析、规则建议及可选 LLM 辅助、兴趣探索与亲和度演化、成长周报与活动关联分析。
+> 针对「第二十届全国大学生软件创新大赛 · AI + 健康：智能穿戴与个性化生活陪伴」赛道打造。将真实穿戴数据、主观感受校准、主动式 3 步透明推理 Agent、多端协同与兴趣探索闭环融为一体。
 
-## 目录结构
+## 核心亮点
 
-- `backend/`：Python FastAPI 后端服务、SQLAlchemy 模型、Alembic 数据库迁移、pytest 测试
-- `frontend/`：Vue 3 + Vite + Tailwind CSS + ECharts 移动端优先前端
+- **主动式穿戴健康 Agent（3 步透明推理）**
+  - **1. 穿戴异常感知**：监测深睡变化、静息心率偏离 7 日基线、压力/身体电量与最新主观状态，清晰列出触发信号与数据来源。
+  - **2. 个性化决策归因**：综合用户沟通偏好、可用时长、屏蔽类别、近 30 天采纳/拒绝反馈及高亲和度兴趣画像完成排序。
+  - **3. 主动干预与耳机安抚**：输出 1 个 3~5 分钟可执行微行动、操作指引、口语化耳机播报词与桌面灵宠安抚文案（标题、播报词与气泡严格同步）。
+- **多端协同体验闭环**
+  - **智能手表模拟器**：抬腕速览身体电量/心率/睡眠、一键模拟异常触发主动 Agent、3 秒主观情绪打卡。
+  - **手机端**：今日状态 4 维可解释评分、ECharts 14 天趋势与活动关联分析、AI 陪伴轻对话与兴趣探索。
+  - **耳机端**：`POST /api/v1/companion/tts` 提供中文神经网络语音安抚（含 Windows SAPI 离线兜底）。
+  - **桌面灵宠小橘猫**：60fps 物理交互与 6 图层分件骨骼行走动画，实时联动 Agent 预警情绪与安抚气泡。
+- **「中式轻养生」校园低门槛微行动**
+  - 内置贴合大学生熬夜、久坐、眼疲劳、紧绷场景的 3~5 分钟轻养生选项（攒竹/太阳穴轻柔按压、肩井/风池揉按与两手托天拉伸、内关穴与 4-6 慢呼吸吐纳、晚间减屏温水足底放松），与通用运动/休息/兴趣并列可选，并在卡片与报告底部明确标注非医疗免责声明。
+- **数据主权与隐私脱敏护栏**
+  - **演示数据隔离**：演示数据严格标记 `is_demo=True`，绝不混入个人真实 7 日健康基线；在无设备体验/演示剧本模式下可驱动 3 步透明推理与 14 天趋势预览，并全程显著标注演示来源。
+  - **脱敏边界**：仅在用户开启 AI、非静默时段且已配置 LLM Key 时向兼容服务发送脱敏结构化统计与枚举偏好，严禁发送用户 ID、用户名、原始备注文本或密钥；无 Key、超时或校验不通过时无缝回退本地规则引擎。
+  - **静默时段熔断与非医疗边界**：静默时段自动暂停外部模型调用与主动打扰；所有界面均声明「仅作日常健康生活方式与自我调节参考，不构成医疗诊断或治疗建议。」
 
-## 阶段 2 功能
+## 评委 60 秒快速体验路径
 
-- Garmin Connect 导出文件导入：支持 UDS JSON、睡眠 JSON、活动 CSV 与 ZIP 导出包；提供重复数据跳过、同日指标合并、字段校验和批次结果。
-- 今日状态：`GET /api/v1/status/today` 汇总穿戴指标、缺失字段、近期采样、活动、主观打卡及数据完整度；只有真实穿戴数据参与个人 7 日基线。
-- 手动记录：`POST /api/v1/activities` 记录活动，`POST /api/v1/checkins` 记录精力、心情与紧绷感；记录按用户隔离并支持活动幂等键。
-- 演示数据：`POST /api/v1/demo/seed` 加载明确标记的演示数据，`DELETE /api/v1/demo/clear` 只清理演示记录。
-- 前端「今日状态」提供数据完整度提示、穿戴指标、趋势图、主观打卡和手动活动时间线；「设置与数据」页提供 Garmin 文件导入及演示数据管理。
-- 建议引擎：使用真实穿戴数据的 14 日窗口和主观打卡/活动统计；数据不足时隐藏生理趋势并退回本地规则。演示数据不会进入分析。
-- LLM 辅助：可通过 `LLM_BASE_URL`、`LLM_MODEL`、`LLM_API_KEY`、`LLM_TIMEOUT_SECONDS` 配置 OpenAI Chat Completions 兼容服务。仅在用户开启 AI、非静默时段且已配置 Key 时调用；仅发送脱敏结构化统计及必要建议偏好，不发送身份、备注、标签、原始载荷或密钥。
-- 建议闭环：`POST /api/v1/recommendations/generate` 生成建议；`POST /api/v1/recommendations/{id}/decision` 接受、修改或拒绝；`POST /api/v1/feedback` 保存行动后的主观反馈。
-- 偏好设置支持 AI 授权、沟通风格、静默时间、屏蔽建议类型与偏好时长。
-- 当前文件导入器支持 `.json`、`.csv` 和 `.zip` 中识别的 JSON/活动 CSV；Garmin 官方还提供 Wellness `.FIT` 导出，本项目尚未解析 FIT。Garmin Personal API 端点当前只验证 token 响应结构，不执行健康数据同步。
-
-## 阶段 4 功能
-
-- 兴趣探索：`GET/POST/PATCH/DELETE /api/v1/interests` 管理兴趣清单，`POST /api/v1/interests/{id}/try` 记录单次体验（快乐感、投入感、恢复感、复试意愿）并动态演化亲和度，`GET /api/v1/interests/suggestions` 结合亲和度与近期主观状态生成推荐。
-- 成长报告：`GET /api/v1/reports/weekly?days=7|14|30` 聚合睡眠、压力、心率、步数、主观心情与精力趋势，并按活动类型对比同日情绪关联与兴趣亲和度排行；真实数据优先，无真实数据时自动回退并明确标注为演示数据。
-- 前端体验：完成「兴趣探索」与「成长报告」（ECharts 双轴趋势图与关联分析），并在首页新增「一键体验演示模式」方便快速预览完整功能。
-
-## 多设备协同、可解释评估与反馈学习闭环
-
-- 建议反馈学习闭环：`POST /api/v1/recommendations/generate` 支持可选 `available_minutes` 适配当前可支配时间，综合近期穿戴指标、主观打卡、兴趣亲和度与近 30 天历史接受/拒绝及行动反馈（自动降低多次拒绝或低愉悦类别优先级、优先推荐正向反馈类别与高亲和兴趣）；接受/修改建议自动创建 `ActionRecord`，提交反馈自动标记行动完成并联动演化关联兴趣亲和度。
-- 可解释身心状态评估与体成分实测：`GET /api/v1/status/today` 输出 4 维度透明加权身心状态评分（缺失维度自动剔除并归一化重加权，不伪造数据）；`POST/GET /api/v1/body-measurements` 按实际测量时间记录体重与体脂。
-- 报告样本量诚实度与验证指标：`GET /api/v1/reports/weekly` 为活动情绪关联标注 `sample_days` 与 `confidence`（样本少于 3 天明确提示低置信度），并返回建议采纳率、反馈完成率、平均快乐/投入评分与已完成行动数。
-- 自然语言轻对话与中文语音播报：`POST /api/v1/companion/chat` 支持手机文本与耳机简短陪伴（`earphone_brief`），`POST /api/v1/companion/tts` 提供微软中文神经网络语音合成（含 Windows 本地 SAPI 离线兜底）。
-- 智能手表快捷入口：顶部栏内置圆形表盘交互模拟器，支持抬腕速览身体电量/心率/睡眠、3 秒快捷情绪打卡（实时同步至手机端）与一键触发耳机简短陪伴。
-
-## 快速运行
-
-### 1. 启动后端
+### 1. 启动服务
 
 ```powershell
+# 终端 1：启动后端
 cd backend
 copy .env.example .env
 .\.venv\Scripts\activate
 alembic upgrade head
 uvicorn app.main:app --reload --port 8000
-```
 
-访问 API 文档：http://127.0.0.1:8000/docs
-
-### 2. 运行后端测试
-
-```powershell
-cd backend
-.\.venv\Scripts\python.exe -m pytest -v
-```
-
-### 3. 启动前端（可选联调）
-
-```powershell
+# 终端 2：启动前端
 cd frontend
 copy .env.example .env
 npm.cmd install
 npm.cmd run dev
 ```
 
-访问前端页面：http://127.0.0.1:5173
+打开浏览器访问 `http://127.0.0.1:5173/`（后端文档：`http://127.0.0.1:8000/docs`）。
+
+### 2. 60 秒闭环演示脚本
+
+1. **0–10s｜期末连熬报警（7 天剧本）**：点击首页 **「期末连熬报警 · 7 天」**，查看深睡骤降、静息心率偏高、身体电量低位与自动生成的 3 步透明推理卡片。
+2. **10–25s｜多端联动爆发**：点击右上角 **「手表入口」** → **「模拟手表异常 · 触发主动 Agent」**，观察手表表盘下展开 3 步推理、右下角小橘猫同步切情绪并弹出安抚气泡、耳机 TTS 自动播报 3 分钟轻养生引导语。
+3. **25–40s｜3 秒打卡 + 一键采纳反馈**：在手表第 2 屏点选「疲惫紧绷」完成 3 秒真实打卡，返回首页点「刷新 3 步推理」可见最新主观分数已实时融入；点击 **「采纳并反馈」** 完成学习画像回流。
+4. **40–60s｜14 天微行动回升与报告核验**：在首页演示条点击 **「微行动回升 · 14 天」**（可见 3 步卡片与小橘猫同步切为平稳/回升态），切到底部 **「成长报告」** → 默认自动展开 **14 天「演示剧本趋势」**（可一键切回「仅看真实记录」核验严格隔离），展示睡眠/压力/情绪正相关回升曲线、中置信活动关联与底部非医疗合规声明。
+
+## 目录结构
+
+- `backend/`：Python FastAPI 后端服务、SQLAlchemy 模型、Alembic 数据库迁移、pytest 测试
+- `frontend/`：Vue 3 + Vite + Tailwind CSS + ECharts 移动端优先前端
+
+## 完整能力清单
+
+- **Garmin 数据导入与溯源**：支持 `.json`（UDS / 睡眠 / 活动汇总 / 体成分）、`.csv` 与 `.zip` 导出包导入，自动校验、去重与同日合并；`missing_fields` 明确列出缺失字段（尚未解析 Wellness `.FIT`；Garmin Personal API 端点当前仅校验 token 结构，不执行健康数据同步）。
+- **双剧本 Demo 预设**：`POST /api/v1/demo/seed` 支持 `default`（5 天）、`exam_burnout`（7 天期末连熬报警）与 `recovery_progress`（14 天微行动回升）；`DELETE /api/v1/demo/clear` 仅清理演示数据。
+- **今日状态与可解释评估**：`GET /api/v1/status/today` 提供 4 维度透明加权身心状态评分（缺失维度自动剔除并重归一化）、`POST/GET /api/v1/body-measurements` 实测体重体脂、温柔陪伴火花连续签到与活动时间线。
+- **建议闭环与成长报告**：`POST /api/v1/recommendations/generate`（含 `available_minutes`、`trigger_source`、`focus_tag` 与 `agent_trace`）、`POST /api/v1/recommendations/{id}/decision`、`POST /api/v1/feedback`；`GET /api/v1/reports/weekly?days=7|14|30&prefer_demo=false|true` 标注样本天数与置信度并输出采纳率/反馈完成率等验证指标。
+- **兴趣探索与轻对话**：`GET/POST/PATCH/DELETE /api/v1/interests` 动态演化兴趣亲和度；`POST /api/v1/companion/chat` 支持手机文本与耳机简短陪伴（`earphone_brief`）。
+
+## 运行后端测试与前端构建
+
+```powershell
+# 后端全量测试
+cd backend
+.\.venv\Scripts\python.exe -m pytest -v
+
+# 前端生产构建
+cd frontend
+npm.cmd run build
+```

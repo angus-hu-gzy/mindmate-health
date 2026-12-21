@@ -14,8 +14,15 @@ router = APIRouter(prefix="/reports", tags=["reports"])
 def read_weekly_report(
     days: int = Query(default=7, ge=3, le=30),
     include_demo: bool | None = Query(default=None),
+    prefer_demo: bool = Query(default=False),
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
     """生成近 N 日身心趋势与活动关联分析报告。"""
-    return build_weekly_report(db, current_user, days=days, include_demo=include_demo)
+    return build_weekly_report(
+        db,
+        current_user,
+        days=days,
+        include_demo=include_demo,
+        prefer_demo=prefer_demo,
+    )

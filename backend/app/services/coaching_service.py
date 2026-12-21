@@ -418,10 +418,34 @@ def _build_perception_signals(
         MoodCheckin.checked_at >= c_start,
         MoodCheckin.checked_at < c_end,
     )
+    real_checkins: list[MoodCheckin] = []
     if source_kind == "real":
-        checkins = checkin_query.filter(MoodCheckin.is_demo.is_(False)).order_by(MoodCheckin.checked_at.desc()).all()
+        checkins = (
+            checkin_query.filter(MoodCheckin.is_demo.is_(False))
+            .order_by(MoodCheckin.checked_at.desc())
+            .all()
+        )
+        real_checkins = checkins
+    elif source_kind == "demo":
+        real_checkins = (
+            checkin_query.filter(MoodCheckin.is_demo.is_(False))
+            .order_by(MoodCheckin.checked_at.desc())
+            .all()
+        )
+        demo_checkins = (
+            checkin_query.filter(MoodCheckin.is_demo.is_(True))
+            .order_by(MoodCheckin.checked_at.desc())
+            .all()
+        )
+        # 实时真实打卡优先排在前面，确保手表端 3 秒打卡后刷新推理立刻可见
+        checkins = real_checkins + demo_checkins
     else:
-        checkins = checkin_query.filter(MoodCheckin.is_demo.is_(source_kind == "demo")).order_by(MoodCheckin.checked_at.desc()).all()
+        checkins = (
+            checkin_query.filter(MoodCheckin.is_demo.is_(False))
+            .order_by(MoodCheckin.checked_at.desc())
+            .all()
+        )
+        real_checkins = checkins
 
     latest_m = metrics[-1] if metrics else None
     prior_metrics = metrics[:-1][-7:] if len(metrics) > 1 else []
@@ -514,6 +538,7 @@ def _build_perception_signals(
         "latest_energy": latest_energy,
         "latest_mood": latest_mood,
         "latest_stress_feeling": latest_stress_feeling,
+        "has_live_real_checkin": bool(real_checkins),
         "triggers": triggers[:5],
     }
 
@@ -626,6 +651,8 @@ def _build_rule_agent_trace(
     if top_interests:
         top = top_interests[0]
         factors.append(f"参考高亲和兴趣：「{top.name}」（{round(top.affinity_score * 100)}%）")
+    if source_kind == "demo" and perception_signals.get("has_live_real_checkin"):
+        factors.append("已融合刚提交的实时主观打卡")
     if quiet:
         factors.append("当前处于免打扰静默时段：不调用外部模型、不主动弹窗推送")
 
@@ -966,6 +993,42 @@ def _call_llm(
     return generated
 
 
+def _build_synced_intervention_copy(lead: SuggestionItem, alert_level: str) -> dict:
+    """当最终采纳的首条建议与预设微行动不同时，同步生成匹配的播报词、操作指引与桌宠气泡。"""
+    for item in TCM_WELLNESS_LIBRARY:
+        if item["title"] == lead.title:
+            return {
+                "action_guide": item["guide"],
+                "earphone_script": item["earphone_script"],
+                "pet_bubble": item["pet_bubble"],
+                "pet_mood_hint": item["pet_mood"],
+            }
+
+    short_title = lead.title[:48]
+    dur = int(lead.duration_minutes)
+    earphone_script = f"先按舒服的节奏来，不妨花 {dur} 分钟试试「{short_title}」，给自己一个轻松切换的小空档。"
+    pet_bubble = f"花 {dur} 分钟试试「{short_title}」吧喵～"
+    if MEDICAL_CLAIMS.search(earphone_script) or MEDICAL_CLAIMS.search(pet_bubble):
+        earphone_script = f"先按舒服的节奏来，给自己留 {dur} 分钟轻松调整一下吧。"
+        pet_bubble = f"给自己留 {dur} 分钟放松一下吧喵～"
+
+    if lead.category == "movement" and alert_level == "normal":
+        mood_hint = "energetic"
+    elif lead.category == "study_break" and alert_level != "normal":
+        mood_hint = "stressed"
+    elif lead.category == "rest" and alert_level == "burnout_alert":
+        mood_hint = "sleepy"
+    else:
+        mood_hint = "calm"
+
+    return {
+        "action_guide": lead.rationale,
+        "earphone_script": earphone_script[:200],
+        "pet_bubble": pet_bubble[:120],
+        "pet_mood_hint": mood_hint,
+    }
+
+
 def generate_recommendation(
     db: Session,
     user: User,
@@ -1045,11 +1108,45 @@ def generate_recommendation(
             "duration_minutes": lead.duration_minutes,
             "style_tag": lead.style_tag or final_trace.intervention.style_tag,
         }
-        if lead.title != final_trace.intervention.micro_action_title and lead.style_tag != "中式轻养生":
-            upd["action_guide"] = lead.rationale
+        if lead.title != final_trace.intervention.micro_action_title:
+            upd.update(
+                _build_synced_intervention_copy(
+                    lead,
+                    final_trace.perception.alert_level,
+                )
+            )
         final_trace = final_trace.model_copy(
             update={"intervention": final_trace.intervention.model_copy(update=upd)}
         )
+
+    # 演示剧本/手表模拟模式下，让 Recommendation 顶层摘要与 3 步推理保持语义一致，避免自相矛盾
+    source_kind = perception_signals.get("source_kind")
+    if used_fallback and not quiet and source_kind in {"demo", "watch_simulated"}:
+        tag = "【演示剧本感知】" if source_kind == "demo" else "【手表异常模拟】"
+        top_triggers = "；".join(final_trace.perception.triggers[:3])
+        insight.observation = (
+            f"{tag}{final_trace.perception.headline}"
+            + (f"（{top_triggers}）" if top_triggers else "")
+            + "，已结合偏好与可用时长为你匹配低门槛微行动。"
+        )
+        merged_evidence: list[str] = []
+        for ev in [
+            *[f"{tag}{t}" for t in final_trace.perception.triggers[:3]],
+            *insight.evidence,
+        ]:
+            if ev and ev not in merged_evidence:
+                merged_evidence.append(ev)
+        insight.evidence = merged_evidence[:8]
+        if source_kind == "demo":
+            insight.uncertainty = (
+                "当前基于演示剧本数据（is_demo=True），真实穿戴数据不足以建立个人真实基线；"
+                "仅作日常调节参考，不构成医疗诊断或医学判断。"
+            )
+        else:
+            insight.uncertainty = (
+                "当前基于手表异常模拟快照，真实穿戴数据不足以建立个人真实基线；"
+                "仅作日常调节参考，不构成医疗诊断或医学判断。"
+            )
 
     context_to_save = {**context, "_agent_trace": final_trace.model_dump()}
 

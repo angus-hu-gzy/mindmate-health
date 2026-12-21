@@ -1170,12 +1170,15 @@ async function switchDemoScenario(scenario) {
       body: JSON.stringify({ scenario })
     })
     activeScenario.value = scenario
+    try {
+      sessionStorage.setItem('mindmate_demo_scenario', scenario)
+    } catch {
+      // ignore storage errors
+    }
     feedbackMsg.value = res.message
     await loadTodayStatus()
     window.dispatchEvent(new CustomEvent('mindmate-status-updated'))
-    if (scenario === 'exam_burnout') {
-      await runProactiveAgent('today_card', 'auto')
-    }
+    await runProactiveAgent('today_card', 'auto')
   } catch (err) {
     errorMsg.value = err.message || '切换演示剧本失败'
   } finally {
@@ -1189,6 +1192,11 @@ async function clearDemoOnly() {
   try {
     const res = await apiRequest('/demo/clear', { method: 'DELETE' })
     activeScenario.value = ''
+    try {
+      sessionStorage.removeItem('mindmate_demo_scenario')
+    } catch {
+      // ignore storage errors
+    }
     agentRec.value = null
     feedbackMsg.value = `已清除演示数据（指标 ${res.deleted_metrics} 条，活动 ${res.deleted_activities} 条）`
     await loadTodayStatus()
@@ -1228,13 +1236,16 @@ async function quickStartDemo(scenario = 'default') {
       body: JSON.stringify({ scenario })
     })
     activeScenario.value = scenario
+    try {
+      sessionStorage.setItem('mindmate_demo_scenario', scenario)
+    } catch {
+      // ignore storage errors
+    }
     await ensureStarterInterests()
     await loadTodayStatus()
     feedbackMsg.value = seedRes.message
     window.dispatchEvent(new CustomEvent('mindmate-status-updated'))
-    if (scenario === 'exam_burnout') {
-      await runProactiveAgent('today_card', 'auto')
-    }
+    await runProactiveAgent('today_card', 'auto')
   } catch (err) {
     errorMsg.value = err.message || '初始化演示模式失败'
   } finally {
@@ -1481,6 +1492,11 @@ function handleExternalStatusUpdate() {
 }
 
 onMounted(() => {
+  try {
+    activeScenario.value = sessionStorage.getItem('mindmate_demo_scenario') || ''
+  } catch {
+    activeScenario.value = ''
+  }
   loadTodayStatus()
   window.addEventListener('mindmate-agent-event', handleExternalAgentEvent)
   window.addEventListener('mindmate-status-updated', handleExternalStatusUpdate)

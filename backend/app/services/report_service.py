@@ -53,6 +53,7 @@ def build_weekly_report(
     user: User,
     days: int = 7,
     include_demo: bool | None = None,
+    prefer_demo: bool = False,
 ) -> WeeklyReportResponse:
     tz = _local_tz(user)
     end_date = datetime.now(tz).date()
@@ -61,98 +62,11 @@ def build_weekly_report(
     start_utc = datetime.combine(start_date, time.min, tzinfo=tz).astimezone(timezone.utc)
     end_utc = datetime.combine(end_date + timedelta(days=1), time.min, tzinfo=tz).astimezone(timezone.utc)
 
-    # 先查真实数据；仅当没有任何真实数据且允许演示回退时，使用明确标记的演示数据
-    real_metrics = (
-        db.query(WearableMetric)
-        .filter(
-            WearableMetric.user_id == user.id,
-            WearableMetric.is_demo.is_(False),
-            WearableMetric.metric_date >= start_date,
-            WearableMetric.metric_date <= end_date,
-        )
-        .all()
-    )
-    real_activities = (
-        db.query(Activity)
-        .filter(
-            Activity.user_id == user.id,
-            Activity.is_demo.is_(False),
-            Activity.activity_type != "spark_checkin",
-            Activity.started_at >= start_utc,
-            Activity.started_at < end_utc,
-        )
-        .all()
-    )
-    real_checkins = (
-        db.query(MoodCheckin)
-        .filter(
-            MoodCheckin.user_id == user.id,
-            MoodCheckin.is_demo.is_(False),
-            MoodCheckin.checked_at >= start_utc,
-            MoodCheckin.checked_at < end_utc,
-        )
-        .all()
-    )
-
-    real_days = len({m.metric_date for m in real_metrics})
-    has_real_any = bool(real_metrics or real_activities or real_checkins)
-    shifted_to_latest_real = False
-
-    # 若当前窗口无真实记录，检查历史是否有真实导入数据；若有则自动锚定到最近真实数据日期（如佳明历史导出包）
-    if not has_real_any:
-        latest_real_metric = (
-            db.query(WearableMetric)
-            .filter(WearableMetric.user_id == user.id, WearableMetric.is_demo.is_(False))
-            .order_by(WearableMetric.metric_date.desc())
-            .first()
-        )
-        if latest_real_metric is not None:
-            end_date = latest_real_metric.metric_date
-            start_date = end_date - timedelta(days=days - 1)
-            start_utc = datetime.combine(start_date, time.min, tzinfo=tz).astimezone(timezone.utc)
-            end_utc = datetime.combine(end_date + timedelta(days=1), time.min, tzinfo=tz).astimezone(timezone.utc)
-            real_metrics = (
-                db.query(WearableMetric)
-                .filter(
-                    WearableMetric.user_id == user.id,
-                    WearableMetric.is_demo.is_(False),
-                    WearableMetric.metric_date >= start_date,
-                    WearableMetric.metric_date <= end_date,
-                )
-                .all()
-            )
-            real_activities = (
-                db.query(Activity)
-                .filter(
-                    Activity.user_id == user.id,
-                    Activity.is_demo.is_(False),
-                    Activity.started_at >= start_utc,
-                    Activity.started_at < end_utc,
-                )
-                .all()
-            )
-            real_checkins = (
-                db.query(MoodCheckin)
-                .filter(
-                    MoodCheckin.user_id == user.id,
-                    MoodCheckin.is_demo.is_(False),
-                    MoodCheckin.checked_at >= start_utc,
-                    MoodCheckin.checked_at < end_utc,
-                )
-                .all()
-            )
-            real_days = len({m.metric_date for m in real_metrics})
-            has_real_any = bool(real_metrics or real_activities or real_checkins)
-            shifted_to_latest_real = has_real_any
-
-    use_demo = False
-    if include_demo is True:
-        use_demo = not has_real_any
-    elif include_demo is None:
-        use_demo = not has_real_any
-
-    if use_demo:
-        metrics = (
+    # 先查真实数据；prefer_demo=True 且存在当前用户演示穿戴指标时，保留演示趋势并合并实时主观打卡
+    prefer_demo_active = False
+    live_real_checkins_merged = False
+    if prefer_demo:
+        demo_metrics_in_window = (
             db.query(WearableMetric)
             .filter(
                 WearableMetric.user_id == user.id,
@@ -162,6 +76,11 @@ def build_weekly_report(
             )
             .all()
         )
+        if demo_metrics_in_window:
+            prefer_demo_active = True
+
+    if prefer_demo_active:
+        metrics = demo_metrics_in_window
         activities = (
             db.query(Activity)
             .filter(
@@ -172,7 +91,7 @@ def build_weekly_report(
             )
             .all()
         )
-        checkins = (
+        demo_checkins = (
             db.query(MoodCheckin)
             .filter(
                 MoodCheckin.user_id == user.id,
@@ -182,12 +101,149 @@ def build_weekly_report(
             )
             .all()
         )
-        is_demo_data = bool(metrics or activities or checkins)
+        live_real_checkins = (
+            db.query(MoodCheckin)
+            .filter(
+                MoodCheckin.user_id == user.id,
+                MoodCheckin.is_demo.is_(False),
+                MoodCheckin.checked_at >= start_utc,
+                MoodCheckin.checked_at < end_utc,
+            )
+            .all()
+        )
+        checkins = demo_checkins + live_real_checkins
+        live_real_checkins_merged = bool(live_real_checkins)
+        real_days = 0
+        has_real_any = False
+        shifted_to_latest_real = False
+        is_demo_data = True
     else:
-        metrics = real_metrics
-        activities = real_activities
-        checkins = real_checkins
-        is_demo_data = False
+        real_metrics = (
+            db.query(WearableMetric)
+            .filter(
+                WearableMetric.user_id == user.id,
+                WearableMetric.is_demo.is_(False),
+                WearableMetric.metric_date >= start_date,
+                WearableMetric.metric_date <= end_date,
+            )
+            .all()
+        )
+        real_activities = (
+            db.query(Activity)
+            .filter(
+                Activity.user_id == user.id,
+                Activity.is_demo.is_(False),
+                Activity.activity_type != "spark_checkin",
+                Activity.started_at >= start_utc,
+                Activity.started_at < end_utc,
+            )
+            .all()
+        )
+        real_checkins = (
+            db.query(MoodCheckin)
+            .filter(
+                MoodCheckin.user_id == user.id,
+                MoodCheckin.is_demo.is_(False),
+                MoodCheckin.checked_at >= start_utc,
+                MoodCheckin.checked_at < end_utc,
+            )
+            .all()
+        )
+
+        real_days = len({m.metric_date for m in real_metrics})
+        has_real_any = bool(real_metrics or real_activities or real_checkins)
+        shifted_to_latest_real = False
+
+        # 若当前窗口无真实记录，检查历史是否有真实导入数据；若有则自动锚定到最近真实数据日期（如佳明历史导出包）
+        if not has_real_any:
+            latest_real_metric = (
+                db.query(WearableMetric)
+                .filter(WearableMetric.user_id == user.id, WearableMetric.is_demo.is_(False))
+                .order_by(WearableMetric.metric_date.desc())
+                .first()
+            )
+            if latest_real_metric is not None:
+                end_date = latest_real_metric.metric_date
+                start_date = end_date - timedelta(days=days - 1)
+                start_utc = datetime.combine(start_date, time.min, tzinfo=tz).astimezone(timezone.utc)
+                end_utc = datetime.combine(end_date + timedelta(days=1), time.min, tzinfo=tz).astimezone(timezone.utc)
+                real_metrics = (
+                    db.query(WearableMetric)
+                    .filter(
+                        WearableMetric.user_id == user.id,
+                        WearableMetric.is_demo.is_(False),
+                        WearableMetric.metric_date >= start_date,
+                        WearableMetric.metric_date <= end_date,
+                    )
+                    .all()
+                )
+                real_activities = (
+                    db.query(Activity)
+                    .filter(
+                        Activity.user_id == user.id,
+                        Activity.is_demo.is_(False),
+                        Activity.started_at >= start_utc,
+                        Activity.started_at < end_utc,
+                    )
+                    .all()
+                )
+                real_checkins = (
+                    db.query(MoodCheckin)
+                    .filter(
+                        MoodCheckin.user_id == user.id,
+                        MoodCheckin.is_demo.is_(False),
+                        MoodCheckin.checked_at >= start_utc,
+                        MoodCheckin.checked_at < end_utc,
+                    )
+                    .all()
+                )
+                real_days = len({m.metric_date for m in real_metrics})
+                has_real_any = bool(real_metrics or real_activities or real_checkins)
+                shifted_to_latest_real = has_real_any
+
+        use_demo = False
+        if include_demo is True:
+            use_demo = not has_real_any
+        elif include_demo is None:
+            use_demo = not has_real_any
+
+        if use_demo:
+            metrics = (
+                db.query(WearableMetric)
+                .filter(
+                    WearableMetric.user_id == user.id,
+                    WearableMetric.is_demo.is_(True),
+                    WearableMetric.metric_date >= start_date,
+                    WearableMetric.metric_date <= end_date,
+                )
+                .all()
+            )
+            activities = (
+                db.query(Activity)
+                .filter(
+                    Activity.user_id == user.id,
+                    Activity.is_demo.is_(True),
+                    Activity.started_at >= start_utc,
+                    Activity.started_at < end_utc,
+                )
+                .all()
+            )
+            checkins = (
+                db.query(MoodCheckin)
+                .filter(
+                    MoodCheckin.user_id == user.id,
+                    MoodCheckin.is_demo.is_(True),
+                    MoodCheckin.checked_at >= start_utc,
+                    MoodCheckin.checked_at < end_utc,
+                )
+                .all()
+            )
+            is_demo_data = bool(metrics or activities or checkins)
+        else:
+            metrics = real_metrics
+            activities = real_activities
+            checkins = real_checkins
+            is_demo_data = False
 
     # 按日期聚合
     metric_by_day: dict[date, WearableMetric] = {}
@@ -366,7 +422,11 @@ def build_weekly_report(
     if not key_findings:
         key_findings.append("当前统计窗口内样本较少，导入 Garmin 数据或记录几次主观打卡与兴趣体验后，将自动生成趋势洞察。")
 
-    if is_demo_data:
+    if prefer_demo_active and live_real_checkins_merged:
+        data_notice = "当前展示演示剧本趋势（is_demo=True，不混入真实个人基线），已同步展示你刚提交的实时互动打卡；仅供参考，不构成医疗诊断。"
+    elif prefer_demo_active:
+        data_notice = "当前展示演示剧本趋势（is_demo=True，不混入真实个人基线），切换至「仅看真实记录」可查看真实数据。"
+    elif is_demo_data:
         data_notice = "当前报告展示的是体验演示数据（is_demo=True），导入真实 Garmin 数据或手动打卡后将自动切换为真实报告。"
     elif has_real_any and shifted_to_latest_real:
         data_notice = f"近期暂无新同步记录，已自动定位至最近有真实数据的 {days} 天窗口（{start_date} ~ {end_date}，含 {real_days} 天穿戴指标、{len(activities)} 次活动）；仅供参考，不构成医疗诊断。"

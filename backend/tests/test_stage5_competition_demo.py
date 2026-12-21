@@ -245,3 +245,130 @@ def test_agent_trace_llm_preserves_deidentification_and_quiet_hours(test_env, mo
     assert quiet_resp.json()["is_fallback"] is True
     assert quiet_resp.json()["suggestions"] == []
     assert "静默时段" in quiet_resp.json()["reason"]
+
+
+def test_weekly_report_prefer_demo_preserves_14d_recovery_after_watch_checkin(test_env):
+    client = test_env["client"]
+    _, headers = _register_and_headers(client, "prefer_demo_report_user")
+
+    seed = client.post(
+        "/api/v1/demo/seed",
+        headers=headers,
+        json={"scenario": "recovery_progress"},
+    )
+    assert seed.status_code == 200, seed.text
+
+    # 模拟手表端刚提交 1 条真实主观打卡
+    ck = client.post(
+        "/api/v1/checkins",
+        headers=headers,
+        json={"energy_level": 2, "mood_valence": 2, "stress_feeling": 4, "note": "手表端 3 秒打卡"},
+    )
+    assert ck.status_code == 201, ck.text
+
+    # prefer_demo=true：保留完整 14 天演示趋势并合并实时主观打卡
+    demo_rep = client.get("/api/v1/reports/weekly?days=14&prefer_demo=true", headers=headers)
+    assert demo_rep.status_code == 200, demo_rep.text
+    demo_body = demo_rep.json()
+    assert demo_body["is_demo_data"] is True
+    assert len(demo_body["daily_series"]) == 14
+    assert all(p["sleep_hours"] is not None for p in demo_body["daily_series"])
+    assert demo_body["summary"]["checkin_count"] == 15  # 14 天演示打卡 + 1 条实时打卡
+    assert "已同步展示你刚提交的实时互动打卡" in demo_body["data_notice"]
+
+    # 默认 prefer_demo=false：保持原有真实数据优先隔离语义
+    real_rep = client.get("/api/v1/reports/weekly?days=14", headers=headers)
+    assert real_rep.status_code == 200, real_rep.text
+    real_body = real_rep.json()
+    assert real_body["is_demo_data"] is False
+    assert real_body["summary"]["checkin_count"] == 1
+    assert all(p["sleep_hours"] is None for p in real_body["daily_series"])
+
+
+def test_agent_intervention_copy_stays_synced_with_lead_suggestion(test_env, monkeypatch):
+    client = test_env["client"]
+    _, headers = _register_and_headers(client, "synced_copy_user")
+    monkeypatch.setattr(settings, "llm_api_key", "")
+
+    # 创建高亲和度且已有正向反馈的兴趣类别，使 suggestions[0] 覆盖初始轻养生预设动作
+    interest = client.post(
+        "/api/v1/interests",
+        headers=headers,
+        json={"name": "校园慢走摄影", "category": "movement", "origin": "user_added"},
+    )
+    assert interest.status_code == 201
+    interest_id = interest.json()["id"]
+    client.post(
+        f"/api/v1/interests/{interest_id}/try",
+        headers=headers,
+        json={
+            "actual_minutes": 15,
+            "pleasure_score": 5,
+            "engagement_score": 5,
+            "recovery_effect": "recharged",
+            "would_repeat": True,
+        },
+    )
+    # 先生成并采纳一次 movement 反馈，使 movement 成为 preferred_category 排到首位
+    first = client.post("/api/v1/recommendations/generate", headers=headers).json()
+    idx = next(i for i, s in enumerate(first["suggestions"]) if s["category"] == "movement")
+    client.post(
+        f"/api/v1/recommendations/{first['id']}/decision",
+        headers=headers,
+        json={"decision": "accepted", "suggestion_index": idx},
+    )
+    client.post(
+        "/api/v1/feedback",
+        headers=headers,
+        json={
+            "recommendation_id": first["id"],
+            "pleasure_score": 5,
+            "engagement_score": 5,
+            "recovery_effect": "helped",
+            "would_repeat": True,
+        },
+    )
+
+    rec = client.post("/api/v1/recommendations/generate", headers=headers)
+    assert rec.status_code == 201, rec.text
+    body = rec.json()
+    lead = body["suggestions"][0]
+    iv = body["agent_trace"]["intervention"]
+    assert iv["micro_action_title"] == lead["title"]
+    assert lead["title"] in iv["earphone_script"]
+    assert lead["title"] in iv["pet_bubble"]
+    if lead.get("style_tag") != "中式轻养生":
+        assert "太阳穴" not in iv["earphone_script"]
+        assert "温水" not in iv["pet_bubble"]
+
+
+def test_demo_mode_recommendation_observation_aligns_with_agent_trace(test_env, monkeypatch):
+    client = test_env["client"]
+    _, headers = _register_and_headers(client, "aligned_demo_obs_user")
+    monkeypatch.setattr(settings, "llm_api_key", "")
+
+    for scenario in ("exam_burnout", "recovery_progress"):
+        client.post("/api/v1/demo/seed", headers=headers, json={"scenario": scenario})
+        # 在演示模式下提交一条真实主观打卡，校验刷新推理能立即吸收实时主观状态
+        if scenario == "exam_burnout":
+            client.post(
+                "/api/v1/checkins",
+                headers=headers,
+                json={"energy_level": 1, "mood_valence": 2, "stress_feeling": 5},
+            )
+        gen = client.post(
+            "/api/v1/recommendations/generate",
+            headers=headers,
+            json={"available_minutes": 5, "trigger_source": "today_card", "focus_tag": "auto"},
+        )
+        assert gen.status_code == 201, gen.text
+        item = gen.json()
+        headline = item["agent_trace"]["perception"]["headline"]
+        assert headline in item["observation"]
+        assert "没有主观打卡" not in item["observation"]
+        assert "is_demo=True" in item["uncertainty"]
+        assert "真实穿戴数据不足" in item["uncertainty"]
+        assert "医疗诊断" in item["uncertainty"]
+        if scenario == "exam_burnout":
+            assert any("实时主观打卡" in f for f in item["agent_trace"]["reasoning"]["factors"])
+
