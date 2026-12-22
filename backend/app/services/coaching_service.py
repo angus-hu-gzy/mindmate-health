@@ -34,6 +34,21 @@ MEDICAL_CLAIMS = re.compile(
     r"诊断|患有|疾病|抑郁症|焦虑症|治疗|medical diagnosis|depression|anxiety disorder",
     re.IGNORECASE,
 )
+NEGATED_DISCLAIMER_CLEANER = re.compile(
+    r"(不构成|不做|不作|并非|非|不能作为|无法作|不能作|避免|不涉及)[^。；，,\n]{0,16}(医疗|医学)?(诊断|治疗)(建议|结论|依据)?",
+    re.IGNORECASE,
+)
+
+
+def _has_prohibited_medical_claim(text: str) -> bool:
+    cleaned = NEGATED_DISCLAIMER_CLEANER.sub("", text or "")
+    return bool(MEDICAL_CLAIMS.search(cleaned))
+
+
+def _as_utc_ts(dt: datetime | None) -> datetime | None:
+    if dt is None:
+        return None
+    return dt.replace(tzinfo=timezone.utc) if dt.tzinfo is None else dt.astimezone(timezone.utc)
 
 TCM_WELLNESS_LIBRARY = [
     {
@@ -431,7 +446,7 @@ def _build_perception_signals(
         )
         real_checkins = checkins
     elif source_kind == "demo":
-        real_checkins = (
+        raw_real_checkins = (
             checkin_query.filter(MoodCheckin.is_demo.is_(False))
             .order_by(MoodCheckin.checked_at.desc())
             .all()
@@ -441,7 +456,17 @@ def _build_perception_signals(
             .order_by(MoodCheckin.checked_at.desc())
             .all()
         )
-        # 实时真实打卡优先排在前面，确保手表端 3 秒打卡后刷新推理立刻可见
+        demo_seed_at = max(
+            (_as_utc_ts(m.synced_at) for m in metrics if m.synced_at is not None),
+            default=None,
+        )
+        # 仅当真实打卡是在本次演示剧本加载之后新提交的，才优先覆盖当前剧本的主观状态；
+        # 避免上一幕剧本留下的疲惫打卡污染新切换的回升剧本
+        real_checkins = [
+            c
+            for c in raw_real_checkins
+            if demo_seed_at is None or (_as_utc_ts(c.synced_at) and _as_utc_ts(c.synced_at) >= demo_seed_at)
+        ]
         checkins = real_checkins + demo_checkins
     else:
         checkins = (
@@ -463,9 +488,9 @@ def _build_perception_signals(
     latest_stress = latest_m.stress_avg if latest_m else None
     latest_bb = latest_m.body_battery_current if latest_m else None
 
-    deep_drop_pct = None
+    deep_change_pct = None
     if latest_deep is not None and base_deep and base_deep > 0:
-        deep_drop_pct = round(((latest_deep - base_deep) / base_deep) * 100.0, 1)
+        deep_change_pct = round(((latest_deep - base_deep) / base_deep) * 100.0, 1)
     rhr_delta = None
     if latest_rhr is not None and base_rhr is not None:
         rhr_delta = round(latest_rhr - base_rhr, 1)
@@ -476,8 +501,8 @@ def _build_perception_signals(
     latest_stress_feeling = latest_c.stress_feeling if latest_c else None
 
     triggers: list[str] = []
-    if deep_drop_pct is not None and deep_drop_pct <= -25.0:
-        triggers.append(f"深睡 {latest_deep}m（较基线 {deep_drop_pct:+.0f}%）")
+    if deep_change_pct is not None and deep_change_pct <= -25.0:
+        triggers.append(f"深睡 {latest_deep}m（较基线 {deep_change_pct:+.0f}%）")
     elif latest_deep is not None and latest_deep < 55:
         triggers.append(f"深睡偏短 {latest_deep}m")
     if latest_sleep is not None and latest_sleep < 360:
@@ -500,7 +525,7 @@ def _build_perception_signals(
         source_kind = "watch_simulated"
         latest_deep = 36
         base_deep = 86.0
-        deep_drop_pct = -58.1
+        deep_change_pct = -58.1
         latest_sleep = 300
         latest_rhr = 70
         base_rhr = 60.0
@@ -533,7 +558,7 @@ def _build_perception_signals(
         "baseline_sleep_minutes": base_sleep,
         "latest_deep_sleep_minutes": latest_deep,
         "baseline_deep_sleep_minutes": base_deep,
-        "deep_sleep_drop_pct": deep_drop_pct,
+        "deep_sleep_change_pct": deep_change_pct,
         "latest_resting_hr": latest_rhr,
         "baseline_resting_hr": base_rhr,
         "resting_hr_delta": rhr_delta,
@@ -554,7 +579,7 @@ def _select_tcm_micro_action(
     focus_tag: str = "auto",
     available_minutes: int | None = None,
 ) -> dict | None:
-    deep_drop = perception_signals.get("deep_sleep_drop_pct")
+    deep_drop = perception_signals.get("deep_sleep_change_pct")
     latest_deep = perception_signals.get("latest_deep_sleep_minutes")
     latest_stress = perception_signals.get("latest_stress_avg")
     latest_stress_feel = perception_signals.get("latest_stress_feeling")
@@ -937,22 +962,29 @@ def _call_llm(
         "available_minutes": available_minutes,
         "communication_style": preference.companion_style,
     }
+    tcm_focus_instruction = (
+        "当前用户明确点击了「中式轻养生」（focus_tag=tcm_wellness）：suggestions[0] 与 agent_trace.intervention 必须给出 style_tag 为「中式轻养生」的 3~5 分钟穴位轻按、4-6 呼吸吐纳或晚间作息节律微调动作，优先于其他兴趣类别。"
+        if focus_tag == "tcm_wellness"
+        else ""
+    )
     prompt = (
-        "根据给出的脱敏结构化统计与感知信号，返回 JSON 对象，结构严格如下："
+        "根据给出的脱敏结构化统计与感知信号，精炼返回 JSON 对象，结构严格如下："
         '{"observation": 字符串, "evidence": [字符串, ...], "uncertainty": 字符串, '
         '"suggestions": [{"title": 字符串, "category": 字符串, "duration_minutes": 整数, "rationale": 字符串, "style_tag": "中式轻养生"|"通用微行动"|"兴趣探索"}], '
         '"agent_trace": {"perception": {"alert_level": "normal"|"attention"|"burnout_alert", "headline": 字符串, "triggers": [字符串], "data_basis": 字符串}, '
         '"reasoning": {"headline": 字符串, "factors": [字符串]}, '
         '"intervention": {"micro_action_title": 字符串, "category": 字符串, "duration_minutes": 整数, "style_tag": "中式轻养生"|"通用微行动", "action_guide": 字符串, "earphone_script": 字符串, "pet_mood_hint": "calm"|"stressed"|"sleepy"|"energetic"|"spark", "pet_bubble": 字符串}}}。'
-        "evidence 必须是数组，每条一句话，最多 5 条。"
+        "精炼输出：evidence 最多 4 条，suggestions 2~3 条，triggers 最多 3 条，factors 最多 3 条。"
         "所有文字使用面向大学生的自然中文，不要出现字段名或代码写法。"
+        "注意 deep_sleep_change_pct 正数代表深睡增加、负数代表深睡减少，切勿把正数解读为下降；agent_trace.perception.alert_level 必须与 perception_signals.alert_level 保持一致。"
         "可适度融入轻量化生活节律或穴位放松微行动（如攒竹/太阳穴/内关/肩井轻柔按压、4-6 呼吸吐纳、晚间减屏泡脚），"
-        "作为 style_tag=中式轻养生 的非医疗生活方式参考选项；严禁诊断或宣称疗效。"
+        "作为 style_tag=中式轻养生 的非医疗生活方式参考选项；严禁医学结论或宣称疗效。"
+        f"{tcm_focus_instruction}"
         "earphone_script 控制在 45 字以内、温暖口语适合语音播报；pet_bubble 30 字以内；agent_trace.intervention.micro_action_title 必须与 suggestions[0].title 完全一致，且 earphone_script 和 pet_bubble 需围绕该动作展开。"
         "当 perception_signals.source_kind 为 demo 或 watch_simulated 时，请在 observation 与 agent_trace 中基于该演示/模拟信号给出前后一致的状态解读，并在 uncertainty 中说明当前基于演示/模拟数据、真实个人基线尚未建立。"
         "必须参考 learning_profile：避免推荐 deprioritized_categories 中的类别，优先结合 preferred_categories 和高亲和度 interest_preferences。"
         "只能使用允许的 category 和 duration。把用户自我报告与穿戴测量清楚区分；"
-        "心率、睡眠、压力、Body Battery 不能直接推断情绪，不得诊断或治疗，不要夸大因果。"
+        "心率、睡眠、压力、Body Battery 不能直接推断情绪，不要夸大因果。"
         "数据不足时明确说无法判断，并给出低风险、可拒绝的小建议。不要输出身份信息。"
     )
     response = httpx.post(
@@ -961,6 +993,7 @@ def _call_llm(
         json={
             "model": settings.llm_model,
             "temperature": 0.2,
+            "max_tokens": 720,
             "response_format": {"type": "json_object"},
             "messages": [
                 {"role": "system", "content": prompt},
@@ -993,7 +1026,7 @@ def _call_llm(
         [generated.observation, generated.uncertainty, *generated.evidence, *trace_texts]
         + [f"{s.title} {s.rationale}" for s in generated.suggestions]
     )
-    if MEDICAL_CLAIMS.search(all_text):
+    if _has_prohibited_medical_claim(all_text):
         raise ValueError("LLM output contains a medical claim")
     return generated
 
@@ -1013,7 +1046,7 @@ def _build_synced_intervention_copy(lead: SuggestionItem, alert_level: str) -> d
     dur = int(lead.duration_minutes)
     earphone_script = f"先按舒服的节奏来，不妨花 {dur} 分钟试试「{short_title}」，给自己一个轻松切换的小空档。"
     pet_bubble = f"花 {dur} 分钟试试「{short_title}」吧喵～"
-    if MEDICAL_CLAIMS.search(earphone_script) or MEDICAL_CLAIMS.search(pet_bubble):
+    if _has_prohibited_medical_claim(earphone_script) or _has_prohibited_medical_claim(pet_bubble):
         earphone_script = f"先按舒服的节奏来，给自己留 {dur} 分钟轻松调整一下吧。"
         pet_bubble = f"给自己留 {dur} 分钟放松一下吧喵～"
 
@@ -1123,6 +1156,49 @@ def generate_recommendation(
         reason = "用户关闭了 AI 分析；仅使用本地规则生成建议。"
     elif not settings.llm_api_key:
         reason = "未配置 LLM API Key；仅使用本地规则生成建议。"
+
+    # 若用户明确点击了「轻养生微行动」，确保首条建议与干预动作必定带「中式轻养生」标签
+    if focus_tag == "tcm_wellness" and not quiet_passive_block:
+        tcm_idx = next(
+            (i for i, s in enumerate(insight.suggestions) if s.style_tag == "中式轻养生"),
+            None,
+        )
+        if tcm_idx is not None and tcm_idx > 0:
+            picked = insight.suggestions.pop(tcm_idx)
+            insight.suggestions.insert(0, picked)
+        elif tcm_idx is None:
+            muted_set = set(preference.muted_categories or [])
+            deprio_set = set((context.get("learning_profile") or {}).get("deprioritized_categories") or [])
+            tcm_pick = _select_tcm_micro_action(
+                perception_signals,
+                muted_set,
+                deprio_set,
+                focus_tag="tcm_wellness",
+                available_minutes=available_minutes,
+            )
+            if tcm_pick is not None:
+                insight.suggestions.insert(
+                    0,
+                    SuggestionItem(
+                        title=tcm_pick["title"],
+                        category=tcm_pick["category"],
+                        duration_minutes=tcm_pick["duration"],
+                        rationale=tcm_pick["rationale"],
+                        style_tag=tcm_pick["style_tag"],
+                    ),
+                )
+                insight.suggestions = insight.suggestions[:3]
+
+    # 对齐 LLM 可能偏离的 alert_level（例如回升剧本 0 项异常信号时不应误报熬夜负荷预警）
+    expected_alert = perception_signals.get("alert_level", "normal")
+    if final_trace.perception.alert_level != expected_alert:
+        final_trace = final_trace.model_copy(
+            update={
+                "perception": final_trace.perception.model_copy(
+                    update={"alert_level": expected_alert}
+                )
+            }
+        )
 
     if insight.suggestions and not quiet_passive_block:
         lead = insight.suggestions[0]

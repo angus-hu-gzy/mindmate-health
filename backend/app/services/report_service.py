@@ -101,7 +101,7 @@ def build_weekly_report(
             )
             .all()
         )
-        live_real_checkins = (
+        raw_live_real = (
             db.query(MoodCheckin)
             .filter(
                 MoodCheckin.user_id == user.id,
@@ -111,6 +111,10 @@ def build_weekly_report(
             )
             .all()
         )
+        demo_seed_at = max((_as_utc(m.synced_at) for m in metrics), default=None)
+        live_real_checkins = [
+            c for c in raw_live_real if demo_seed_at is None or _as_utc(c.synced_at) >= demo_seed_at
+        ]
         checkins = demo_checkins + live_real_checkins
         live_real_checkins_merged = bool(live_real_checkins)
         real_days = 0

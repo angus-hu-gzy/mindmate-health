@@ -29,6 +29,9 @@ export async function apiRequest(path, options = {}) {
   })
 
   if (!response.ok) {
+    if (response.status === 401 && token && !path.startsWith('/auth/')) {
+      setAuthToken('')
+    }
     const errBody = await response.json().catch(() => ({}))
     let detail = `请求失败 (${response.status})`
     if (typeof errBody.detail === 'string' && errBody.detail) {

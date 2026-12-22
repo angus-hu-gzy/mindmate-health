@@ -1120,6 +1120,11 @@ async function acceptAgentAction() {
     agentRec.value = updated
     feedbackMsg.value = '已采纳该微行动，完成后点一下体验反馈即可完成闭环。'
   } catch (e) {
+    if (!getAuthToken()) {
+      isLoggedIn.value = false
+      errorMsg.value = ''
+      return
+    }
     errorMsg.value = e.message
   } finally {
     agentActionBusy.value = false
@@ -1145,6 +1150,11 @@ async function submitAgentQuickFeedback(recoveryEffect, score) {
     feedbackMsg.value = '反馈已保存并回流推荐学习画像'
     await loadTodayStatus()
   } catch (e) {
+    if (!getAuthToken()) {
+      isLoggedIn.value = false
+      errorMsg.value = ''
+      return
+    }
     errorMsg.value = e.message
   } finally {
     agentActionBusy.value = false
@@ -1345,6 +1355,11 @@ async function submitBodyMeasurement() {
     feedbackMsg.value = '体成分实测记录已保存'
     await loadTodayStatus()
   } catch (e) {
+    if (!getAuthToken()) {
+      isLoggedIn.value = false
+      errorMsg.value = ''
+      return
+    }
     errorMsg.value = e.message
   } finally {
     submittingBody.value = false
@@ -1410,6 +1425,11 @@ async function handleLightSpark() {
     triggerSparkEffect()
     feedbackMsg.value = `今日陪伴火花已点亮（连续 ${spark.current_streak} 天）`
   } catch (e) {
+    if (!getAuthToken()) {
+      isLoggedIn.value = false
+      errorMsg.value = ''
+      return
+    }
     errorMsg.value = e.message
   } finally {
     lightingSpark.value = false
@@ -1442,6 +1462,11 @@ async function loadTodayStatus() {
       }
     }
   } catch (e) {
+    if (!getAuthToken()) {
+      isLoggedIn.value = false
+      errorMsg.value = ''
+      return
+    }
     errorMsg.value = e.message
   }
 }
@@ -1466,6 +1491,11 @@ async function submitCheckin() {
     feedbackMsg.value = '主观校准已保存'
     await loadTodayStatus()
   } catch (e) {
+    if (!getAuthToken()) {
+      isLoggedIn.value = false
+      errorMsg.value = ''
+      return
+    }
     errorMsg.value = e.message
   } finally {
     submittingCheckin.value = false
@@ -1496,6 +1526,11 @@ async function submitActivity() {
     feedbackMsg.value = '活动已记录到今日时间线'
     await loadTodayStatus()
   } catch (e) {
+    if (!getAuthToken()) {
+      isLoggedIn.value = false
+      errorMsg.value = ''
+      return
+    }
     errorMsg.value = e.message
   } finally {
     submittingActivity.value = false

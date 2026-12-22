@@ -375,7 +375,7 @@ function bounds() {
     minX: 8,
     maxX: Math.max(12, vw - PET_W - 8),
     minY: 64,
-    maxY: Math.max(80, vh - PET_H - 76) // 留出底部导航栏空间作为“地面”
+    maxY: Math.max(80, vh - PET_H - 88) // 留出底部导航栏空间作为“地面”，避免遮挡底栏图标
   }
 }
 

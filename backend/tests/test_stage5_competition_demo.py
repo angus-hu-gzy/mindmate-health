@@ -450,4 +450,84 @@ def test_quiet_hours_clock_window_and_interactive_late_night_trigger(test_env, m
     assert "静默时段" in lw["reason"]
 
 
+def test_e2e_audit_regressions_scenario_switch_tcm_focus_and_negated_disclaimer(test_env, monkeypatch):
+    """回归实测发现的 3 个边界问题：
+    1) 先在期末连熬剧本做疲惫手表打卡，再切回升剧本时旧打卡不应继续拉响连熬预警；
+    2) LLM 输出『不构成医疗诊断或治疗』免责语不应误触发医疗违规回退，且 focus_tag=tcm_wellness 必保中式轻养生置顶；
+    3) 真正违规的医疗断言仍被拦截。
+    """
+    from app.services.coaching_service import _has_prohibited_medical_claim
+
+    assert _has_prohibited_medical_claim("仅作日常参考，不构成医疗诊断或治疗建议。") is False
+    assert _has_prohibited_medical_claim("心率不能作医学诊断，不做治疗结论。") is False
+    assert _has_prohibited_medical_claim("根据心率诊断你患有焦虑症，需要药物治疗。") is True
+
+    client = test_env["client"]
+    _, headers = _register_and_headers(client, "e2e_regression_user")
+    monkeypatch.setattr(settings, "llm_api_key", "")
+
+    # 1. 加载连熬剧本 -> 手表提交疲惫打卡 -> 再切到 14 天回升剧本 -> 预警应恢复为 normal
+    client.post("/api/v1/demo/seed", headers=headers, json={"scenario": "exam_burnout"})
+    client.post(
+        "/api/v1/checkins",
+        headers=headers,
+        json={"energy_level": 2, "mood_valence": 2, "stress_feeling": 4},
+    )
+    client.post("/api/v1/demo/seed", headers=headers, json={"scenario": "recovery_progress"})
+    rec_after_switch = client.post(
+        "/api/v1/recommendations/generate",
+        headers=headers,
+        json={"available_minutes": 5, "trigger_source": "today_card", "prefer_demo": True},
+    )
+    assert rec_after_switch.status_code == 200 or rec_after_switch.status_code == 201
+    assert rec_after_switch.json()["agent_trace"]["perception"]["alert_level"] == "normal"
+
+    # 2. LLM 带免责语不被误杀，且点击 focus_tag=tcm_wellness 时即使模型漏给轻养生标签也保底置顶中式轻养生
+    monkeypatch.setattr(settings, "llm_api_key", "server-only-key")
+
+    class MockLLMResp:
+        def raise_for_status(self):
+            pass
+
+        def json(self):
+            return {
+                "choices": [
+                    {
+                        "message": {
+                            "content": json.dumps(
+                                {
+                                    "observation": "近期恢复趋势平稳，适合做一次轻松微行动。",
+                                    "evidence": ["睡眠与电量稳步回升"],
+                                    "uncertainty": "基于演示数据，不构成医疗诊断或治疗建议。",
+                                    "suggestions": [
+                                        {
+                                            "title": "5 分钟手账涂鸦放空",
+                                            "category": "creative",
+                                            "duration_minutes": 5,
+                                            "rationale": "结合创作偏好放松。",
+                                            "style_tag": "兴趣探索",
+                                        }
+                                    ],
+                                },
+                                ensure_ascii=False,
+                            )
+                        }
+                    }
+                ]
+            }
+
+    monkeypatch.setattr("app.services.coaching_service.httpx.post", lambda *a, **kw: MockLLMResp())
+    tcm_rec = client.post(
+        "/api/v1/recommendations/generate",
+        headers=headers,
+        json={"available_minutes": 5, "trigger_source": "today_card", "focus_tag": "tcm_wellness", "prefer_demo": True},
+    )
+    assert tcm_rec.status_code == 201, tcm_rec.text
+    tcm_body = tcm_rec.json()
+    assert tcm_body["is_fallback"] is False
+    assert tcm_body["suggestions"][0]["style_tag"] == "中式轻养生"
+    assert tcm_body["agent_trace"]["intervention"]["style_tag"] == "中式轻养生"
+
+
+
 
